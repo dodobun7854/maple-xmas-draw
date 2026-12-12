@@ -1,0 +1,2513 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎄 弓箭手村遊樂中心・聖誕交換禮物雙模式抽獎系統</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background: radial-gradient(circle at top, #0f2942 0%, #091d26 50%, #071914 100%);
+      min-height: 100vh;
+      color: #f8fafc;
+      overflow-x: hidden;
+    }
+
+    /* 飄雪背景 */
+    .snowflake {
+      position: fixed;
+      top: -12px;
+      color: rgba(255, 255, 255, 0.78);
+      user-select: none;
+      pointer-events: none;
+      z-index: 1;
+      animation: fall linear infinite;
+    }
+
+    @keyframes fall {
+      0% { transform: translateY(-10vh) rotate(0deg); }
+      100% { transform: translateY(110vh) rotate(360deg); }
+    }
+
+    /* 楓之谷風格暖金邊框卡片 */
+    .maple-card {
+      background: rgba(255, 255, 255, 0.98);
+      color: #1e293b;
+      border: 4px solid #f59e0b;
+      box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.55), 0 0 0 2px #78350f;
+    }
+
+    /* 中央舞台發光盲盒 */
+    .stage-gift-box {
+      background: linear-gradient(145deg, #dc2626 0%, #991b1b 55%, #7f1d1d 100%);
+      border: 4px solid #fbbf24;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5), 0 0 35px rgba(251, 191, 36, 0.35), inset 0 2px 10px rgba(255, 255, 255, 0.4);
+      animation: floatBox 3s ease-in-out infinite;
+    }
+
+    @keyframes floatBox {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+
+    /* 舞台外框光暈 */
+    .stage-container {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 41, 59, 0.92) 100%);
+      border: 3px solid rgba(251, 191, 36, 0.65);
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6), inset 0 0 30px rgba(245, 158, 11, 0.12);
+    }
+
+    /* 主持人代抽舞台外框光暈 */
+    .proxy-stage-container {
+      background: linear-gradient(180deg, rgba(69, 10, 10, 0.92) 0%, rgba(30, 27, 75, 0.94) 100%);
+      border: 3px solid rgba(251, 146, 60, 0.75);
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.65), inset 0 0 30px rgba(249, 115, 22, 0.15);
+    }
+
+    /* 盲盒緞帶 */
+    .ribbon-v {
+      position: absolute;
+      top: 0; bottom: 0; left: 50%;
+      width: 16px;
+      transform: translateX(-50%);
+      background: rgba(251, 191, 36, 0.24);
+      pointer-events: none;
+    }
+    .ribbon-h {
+      position: absolute;
+      left: 0; right: 0; top: 50%;
+      height: 16px;
+      transform: translateY(-50%);
+      background: rgba(251, 191, 36, 0.24);
+      pointer-events: none;
+    }
+
+    /* 發光抽取按鈕脈衝 */
+    .pulse-glow-btn {
+      box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.7);
+      animation: pulseGlow 1.8s infinite;
+    }
+
+    @keyframes pulseGlow {
+      0% { transform: scale(0.98); box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.75); }
+      70% { transform: scale(1.02); box-shadow: 0 0 0 14px rgba(251, 191, 36, 0); }
+      100% { transform: scale(0.98); box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.25); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 999px; }
+  </style>
+</head>
+<body class="relative flex flex-col justify-between">
+
+  <!-- 飄雪背景 -->
+  <div id="snow-container"></div>
+
+  <!-- 自訂通知提示框 (取代 alert) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 自訂確認彈窗 (取代 confirm) -->
+  <div id="confirm-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="maple-card rounded-3xl max-w-md w-full p-6 text-center">
+      <div class="text-4xl mb-2">🍄</div>
+      <h3 id="confirm-title" class="text-xl font-black text-amber-900 mb-2">確認操作</h3>
+      <p id="confirm-desc" class="text-slate-600 text-sm mb-6 leading-relaxed"></p>
+      <div class="flex gap-3 justify-center">
+        <button id="confirm-cancel" class="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition">取消</button>
+        <button id="confirm-ok" class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-lg transition">確定執行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全場同步開箱特寫彈窗 -->
+  <div id="unbox-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="maple-card rounded-3xl max-w-md w-full p-6 text-center relative overflow-hidden">
+      <div class="absolute -top-6 -right-6 text-7xl opacity-15 select-none">🍁</div>
+      <div class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black mb-2" id="unbox-badge">1號盲盒當場開箱！</div>
+      <div class="text-5xl my-2 animate-bounce">🎉</div>
+      <h2 class="text-2xl font-black text-red-700 mb-1">聖誕盲盒正式揭曉！</h2>
+      <p id="unbox-player" class="text-sm font-black text-indigo-700 mb-4"></p>
+
+      <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 mb-4 text-left space-y-2">
+        <div class="text-xs text-slate-500">
+          盲盒提示：<span id="unbox-hint" class="font-bold text-slate-700"></span>
+        </div>
+        <div class="pt-2 border-t border-amber-200">
+          <div class="text-xs text-amber-700 font-bold mb-1">✨ 實際獲得獎品內容：</div>
+          <div id="unbox-content" class="text-xl font-black text-slate-900 break-words"></div>
+        </div>
+        <div class="pt-2 border-t border-amber-200 flex justify-between items-center text-xs">
+          <span class="text-slate-500">準備這份禮物的聖誕老人：</span>
+          <span id="unbox-sender" class="font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full"></span>
+        </div>
+      </div>
+
+      <p class="text-xs text-slate-500 mb-4">💡 請在【弓箭手村遊樂中心】向送禮人按交易領取！</p>
+      <button onclick="closeUnboxModal()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-500 hover:to-green-600 text-white font-black shadow-lg transition">
+        太棒了！繼續下一位抽獎
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 1. 登入 / 快速啟動大廳 (每次載入強制顯示，絕不自動跳過) ==================== -->
+  <div id="login-screen" class="relative z-10 min-h-screen flex items-center justify-center p-4">
+    <div class="maple-card rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5">
+
+      <!-- 上次登入紀錄提示條 (若有紀錄顯示於頂部，提供一鍵快速恢復，不會自動跳過畫面) -->
+      <div id="last-session-banner" class="hidden rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 border-2 border-indigo-300 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm">
+        <div class="flex items-center gap-2 text-xs sm:text-sm font-black text-indigo-950">
+          <span class="text-lg">⚡</span>
+          <span>偵測到上次紀錄：<span id="last-session-info" class="text-indigo-700 underline"></span></span>
+        </div>
+        <button type="button" onclick="resumeLastSession()"
+          class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow transition shrink-0">
+          一鍵繼續 ➔
+        </button>
+      </div>
+
+      <!-- 標題區 -->
+      <div class="text-center">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-100 text-red-700 text-xs font-extrabold mb-2">
+          <span>🍁 新楓之谷公會特別企劃</span>
+          <span>•</span>
+          <span>12/20 晚上 9:00</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-black text-amber-950 tracking-tight leading-snug">
+          🎄 弓箭手村遊樂中心・聖誕交換禮物 🎄
+        </h1>
+        <p class="text-xs sm:text-sm text-amber-800 font-bold mt-1">
+          支援 <span class="text-emerald-700">🌐 多人連線</span> ＋ <span class="text-red-600">🎤 主持人代抽</span> 雙模式抽獎大廳
+        </p>
+      </div>
+
+      <!-- 登入表單 -->
+      <form id="join-form" class="space-y-4">
+        <!-- 1. 房間代碼 -->
+        <div>
+          <label class="block text-sm font-black text-slate-700 mb-1">1. 公會房間代碼</label>
+          <div class="relative">
+            <input type="text" id="input-room" value="MAPLE1220" required maxlength="20"
+              placeholder="例如：MAPLE1220"
+              class="w-full px-4 py-3 rounded-2xl border-2 border-amber-300 focus:border-red-500 focus:outline-none font-black text-slate-800 uppercase tracking-wider bg-amber-50/60" />
+            <span class="absolute right-3 top-3.5 text-xs text-amber-700 font-bold">輸入相同代碼即同步</span>
+          </div>
+        </div>
+
+        <!-- 2. 遊戲 ID -->
+        <div>
+          <label class="block text-sm font-black text-slate-700 mb-1">2. 你的《楓之谷》遊戲 ID</label>
+          <input type="text" id="input-ign" required maxlength="16"
+            placeholder="請輸入角色名稱（例如：會長大人）"
+            class="w-full px-4 py-3 rounded-2xl border-2 border-amber-300 focus:border-red-500 focus:outline-none font-bold text-slate-800" />
+        </div>
+
+        <!-- 3. 選擇進入身分 (預設選中「👑 會長 / 主辦人」讓密碼框第一眼清晰可見) -->
+        <div>
+          <label class="block text-sm font-black text-slate-700 mb-1.5">3. 選擇進入身分</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="cursor-pointer">
+              <input type="radio" name="role" value="member" onchange="handleRoleSelectionChange('member')" class="peer sr-only" />
+              <div class="p-3 rounded-2xl border-2 border-slate-200 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 text-center transition">
+                <div class="text-2xl mb-0.5">🎅</div>
+                <div class="font-black text-sm text-slate-800">公會參加者</div>
+                <div class="text-[11px] text-slate-500">免密碼・自己抽盒與換盒</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="role" value="host" checked onchange="handleRoleSelectionChange('host')" class="peer sr-only" />
+              <div class="p-3 rounded-2xl border-2 border-slate-200 peer-checked:border-amber-500 peer-checked:bg-amber-50 text-center transition shadow-sm">
+                <div class="text-2xl mb-0.5">👑</div>
+                <div class="font-black text-sm text-slate-800">會長 / 主辦人</div>
+                <div class="text-[11px] text-amber-700 font-bold">需密碼・管理獎品與代抽</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- ★ 4. 超醒目的「🔐 主辦人專屬密碼鎖」區塊 (預設展開可見) ★ -->
+        <div id="host-password-box" class="rounded-2xl bg-gradient-to-br from-amber-50 via-yellow-50 to-orange-50 border-2 border-amber-400 p-4 space-y-2 shadow-md transition-all">
+          <div class="flex items-center justify-between">
+            <label for="input-host-password" class="text-sm font-black text-amber-950 flex items-center gap-1.5">
+              <span>🔐 主辦人專屬密碼鎖</span>
+              <span class="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black">防偷看保護</span>
+            </label>
+          </div>
+
+          <div class="relative">
+            <input type="password" id="input-host-password" maxlength="20"
+              placeholder="請設定或輸入會長密碼，例如 1220"
+              class="w-full pl-4 pr-12 py-3 rounded-xl border-2 border-amber-400 focus:border-red-600 focus:outline-none font-black text-slate-900 bg-white text-sm tracking-wider" />
+            <button type="button" onclick="togglePasswordVisibility()" id="toggle-pwd-btn"
+              title="顯示 / 隱藏密碼"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-black transition">
+              👁️ 顯示
+            </button>
+          </div>
+
+          <p class="text-xs text-amber-900 leading-relaxed font-medium">
+            💡 第一次建立房間請直接輸入一組自訂密碼（如 <span class="font-black text-red-700">1220</span>），系統將自動鎖定此密碼保護獎品清單；之後重整或換裝置輸入同一組密碼即可進入。
+          </p>
+        </div>
+
+        <!-- 公會參加者免密碼綠色提示條 (選中參加者時顯示) -->
+        <div id="member-nopwd-box" class="hidden rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-3.5 text-center">
+          <p class="text-xs sm:text-sm font-black text-emerald-800">
+            ✅ 公會參加者免密碼，直接點擊下方按鈕進入大廳
+          </p>
+        </div>
+
+        <!-- 選填：Firebase 雲端連線網址折疊區 (保留原始介面) -->
+        <details class="rounded-2xl bg-slate-50 border border-slate-200 px-4 py-2.5 text-xs">
+          <summary class="cursor-pointer font-bold text-slate-600 hover:text-slate-900 flex items-center justify-between">
+            <span>🌐 跨裝置多人連線設定（選填 Firebase 資料庫網址）</span>
+            <span id="sync-mode-badge" class="text-[11px] font-black text-emerald-700">目前：同機多分頁即時同步</span>
+          </summary>
+          <div class="mt-2.5 pt-2.5 border-t border-slate-200 space-y-1.5">
+            <label class="block font-bold text-slate-700">Firebase Realtime Database 網址（有填寫則全網跨手機/電腦即時同步）：</label>
+            <input type="url" id="input-firebase-url"
+              placeholder="例如：https://你的專案-default-rtdb.asia-southeast1.firebasedatabase.app"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white focus:outline-none focus:border-indigo-500" />
+            <p class="text-[11px] text-slate-500">※ 若未填寫，系統會自動啟用內建同步引擎，直接在瀏覽器開多個分頁即可測試多人連線與密碼鎖！</p>
+          </div>
+        </details>
+
+        <!-- 進入按鈕 -->
+        <button type="submit" id="btn-join"
+          class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 text-white font-black text-base shadow-lg transform active:scale-98 transition flex items-center justify-center gap-2">
+          <span>🚪 進入弓箭手村活動大廳</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 2. 主活動現場畫面 ==================== -->
+  <div id="main-screen" class="relative z-10 hidden max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-slate-900/95 border-2 border-amber-400/80 rounded-3xl p-4 sm:p-5 shadow-2xl backdrop-blur-md space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="conn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-black">
+              <span class="w-2 h-2 rounded-full bg-lime-300 animate-ping"></span>
+              同步連線中
+            </span>
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-amber-950 text-xs font-black" id="header-room-code">房間：MAPLE1220</span>
+            <span class="text-xs text-amber-200 font-medium">📍 弓箭手村遊樂中心 ｜ 最低 2,000 萬楓幣</span>
+          </div>
+          <h1 class="text-lg sm:text-2xl font-black text-amber-300 mt-1.5">
+            🎄 弓箭手村遊樂中心・聖誕交換禮物大會 🎄
+          </h1>
+        </div>
+
+        <!-- 右側個人身分與功能按鈕 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="px-3.5 py-1.5 rounded-2xl bg-black/50 border border-amber-500/40 text-xs sm:text-sm flex items-center gap-2">
+            <span id="header-role-badge">👑</span>
+            <span class="font-bold text-white" id="header-ign">玩家ID</span>
+          </div>
+
+          <button onclick="copyInviteInfo()"
+            class="px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm shadow transition flex items-center gap-1.5">
+            <span>📋 複製邀請資訊</span>
+          </button>
+
+          <button id="toggle-host-btn" onclick="toggleHostPanel()"
+            class="hidden px-3.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-amber-950 font-black text-xs sm:text-sm shadow transition flex items-center gap-1.5">
+            <span>⚙️ 活動控制中心</span>
+          </button>
+
+          <button onclick="leaveRoom()"
+            class="px-3 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-600 transition">
+            返回登入頁
+          </button>
+        </div>
+      </div>
+
+      <!-- ★ 雙模式一鍵切換列 (僅會長 / 主辦人可見) ★ -->
+      <div id="host-mode-switcher" class="hidden bg-black/45 p-2 rounded-2xl border border-amber-400/30 grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button id="btn-mode-online" onclick="switchPlayMode('online')"
+          class="py-3 px-4 rounded-xl font-black text-sm sm:text-base transition flex flex-wrap items-center justify-center gap-2 border-2">
+          <span>🌐 線上多人連線模式</span>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/25">成員自己按抽獎＋換一次</span>
+        </button>
+
+        <button id="btn-mode-host-wall" onclick="switchPlayMode('host_wall')"
+          class="py-3 px-4 rounded-xl font-black text-sm sm:text-base transition flex flex-wrap items-center justify-center gap-2 border-2">
+          <span>🎤 主持人代抽舞台</span>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/25">一鍵隨機抽＋不劇透換盒</span>
+        </button>
+      </div>
+
+      <!-- 即時在線成員名單 -->
+      <div class="pt-2 border-t border-slate-700/80 flex flex-col sm:flex-row sm:items-center gap-2">
+        <div class="text-xs font-bold text-emerald-300 whitespace-nowrap flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
+          <span>網頁已連線成員 (<span id="online-count">0</span> 人)：</span>
+        </div>
+        <div id="online-members-list" class="flex flex-wrap gap-1.5">
+          <!-- 動態產生在線成員 -->
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== 主辦人控制中心 (僅會長驗證通過後可見) ==================== -->
+    <section id="host-panel" class="hidden maple-card rounded-3xl p-5 sm:p-6 border-amber-500 space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-amber-200">
+        <div>
+          <h2 class="text-lg sm:text-xl font-black text-amber-900 flex items-center gap-2">
+            <span>⚙️ 會長 / 主辦人活動控制中心</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-black border border-amber-300" id="host-pwd-status-badge">🔐 密碼已鎖定保護</span>
+          </h2>
+          <p class="text-xs text-slate-600 mt-0.5">整合「🌐 線上成員」與「🎤 進不來網頁（需代抽）成員」，統一洗牌決定全體抽籤順序！</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="loadSampleData()" class="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-black border border-amber-300 transition">
+            ✨ 載入 8 份楓之谷測試禮物
+          </button>
+          <button onclick="confirmResetEvent()" class="px-3 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 text-xs font-black border border-red-300 transition">
+            🔄 重置抽獎進度
+          </button>
+          <button onclick="confirmClearRoomPassword()" class="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-black transition">
+            🔓 清除密碼鎖
+          </button>
+        </div>
+      </div>
+
+      <!-- ★ 區塊一：統一參加者總名單管理 ★ -->
+      <div class="bg-indigo-50/80 rounded-2xl p-4 sm:p-5 border-2 border-indigo-200 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div>
+            <h3 class="font-black text-base text-indigo-950 flex items-center gap-2">
+              <span>📋 參加者總名單管理（線上 ＋ 進不來網頁成員整合）</span>
+            </h3>
+            <p class="text-xs text-indigo-700 mt-0.5">
+              自動匯入網頁連線成員，也可手動新增進不來網頁的夥伴！可隨時點擊標籤切換「🌐 線上」或「🎤 需代抽」。
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2 shrink-0">
+            <button onclick="generateTurnOrder()" class="py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm shadow-md transition">
+              🔀 隨機決定全體抽籤順序
+            </button>
+            <button onclick="skipCurrentTurn()" class="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md transition">
+              ⏭️ 強制下一位
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 bg-white rounded-2xl p-3.5 border border-indigo-200 space-y-2.5">
+            <label class="block text-xs font-black text-slate-700">➕ 新增「進不來網頁（需代抽）」成員 ID（支援換行或逗號分隔）</label>
+            <textarea id="bulk-proxy-input" rows="2" placeholder="例如：&#10;夜使者阿豪&#10;狂狼勇士99, 精靈遊俠"
+              class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs font-bold bg-indigo-50/40 focus:outline-none focus:border-indigo-500"></textarea>
+            <div class="flex gap-2">
+              <button type="button" onclick="addProxyParticipants()" class="flex-1 py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow transition">
+                🎤 加入總名單（標記為需代抽）
+              </button>
+              <button type="button" onclick="syncOnlineToRoster(true)" class="py-2 px-3 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-black text-xs border border-emerald-300 transition">
+                🔄 同步在線成員
+              </button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 bg-white rounded-2xl p-3.5 border border-indigo-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-black text-slate-700">目前總名單（點擊狀態標籤可隨時切換線上/代抽）：</span>
+              <span class="text-xs font-bold text-indigo-700" id="roster-count-label">共 0 人</span>
+            </div>
+            <div id="participant-roster-list" class="max-h-36 overflow-y-auto flex flex-wrap gap-2 content-start pr-1">
+              <span class="text-xs text-slate-400 italic py-2">尚無參加者，請輸入成員 ID 或載入測試資料...</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ★ 區塊二：禮物盲盒清單管理 ★ -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5">
+          <div class="bg-amber-50/90 rounded-2xl p-4 border border-amber-200">
+            <div class="flex items-center justify-between mb-3">
+              <h3 id="gift-form-title" class="font-black text-sm text-amber-900">➕ 新增禮物盲盒</h3>
+              <button type="button" id="cancel-edit-btn" onclick="cancelEditGift()" class="hidden text-xs font-bold text-slate-500 hover:text-slate-800 underline">
+                取消編輯
+              </button>
+            </div>
+            <form id="add-gift-form" class="space-y-3">
+              <input type="hidden" id="edit-gift-id" value="" />
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">送禮人遊戲 ID *</label>
+                  <input type="text" id="gift-sender" required placeholder="例如：公會大佬"
+                    class="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm font-bold bg-white" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">禮物類型 *</label>
+                  <select id="gift-type" class="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm font-bold bg-white">
+                    <option value="單一精品">💎 單一精品</option>
+                    <option value="驚喜組合包">🎒 驚喜組合包</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">一句提示的話（抽出時公開顯示）*</label>
+                <input type="text" id="gift-hint" required placeholder="例如：包你發"
+                  class="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm font-bold bg-white" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">獎品內容是什麼（開箱後才揭曉）*</label>
+                <input type="text" id="gift-content" required placeholder="例如：突襲一組"
+                  class="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm font-bold bg-white" />
+              </div>
+
+              <button type="submit" id="gift-submit-btn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow transition">
+                加入盲盒池
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-black text-sm text-amber-900">📋 目前盲盒池清單（僅會長可見完整內容）</h3>
+            <span class="text-xs font-bold text-slate-500" id="host-gift-count">共 0 份禮物</span>
+          </div>
+          <div id="host-gift-list" class="flex-1 max-h-[300px] overflow-y-auto space-y-2 pr-1">
+            <!-- 動態產生主辦人管理列表 -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 全體抽籤順序進度條 ==================== -->
+    <section id="turn-banner" class="hidden bg-slate-900/90 border-2 border-amber-400/60 rounded-3xl p-4 backdrop-blur-sm shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+        <div class="text-xs sm:text-sm font-black text-amber-300 flex flex-wrap items-center gap-2">
+          <span>🎯 全體抽籤順序表</span>
+          <span class="text-[11px] text-slate-300 font-normal">（🌐 線上自行抽 ｜ 🎤 進不來網頁由主持人代抽）</span>
+        </div>
+        <div class="text-xs font-black text-emerald-300 bg-emerald-950/80 px-3 py-1 rounded-full border border-emerald-500/40" id="remaining-boxes-badge">
+          剩餘未開盲盒：0 個
+        </div>
+      </div>
+      <div id="turn-order-pills" class="flex flex-wrap gap-2">
+        <!-- 動態產生 1~N 順位標籤 -->
+      </div>
+    </section>
+
+    <!-- ==================== 模式 A：🌐 線上多人連線模式視圖 ==================== -->
+    <div id="view-mode-online" class="space-y-5">
+      <main class="stage-container rounded-3xl p-5 sm:p-8 text-center relative overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/10 mb-6">
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs sm:text-sm font-black">
+            <span>🌐 線上多人連線抽獎舞台（每人一次換盒機會）</span>
+          </div>
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-red-600/25 border border-red-400/40 text-red-200 text-xs sm:text-sm font-black" id="stage-pool-counter">
+            🎁 盲盒池剩餘：0 / 0 個
+          </div>
+        </div>
+
+        <div id="stage-content" class="min-h-[320px] flex flex-col items-center justify-center">
+          <!-- 由 JS 根據目前回合狀態即時渲染 -->
+        </div>
+      </main>
+    </div>
+
+    <!-- ==================== 模式 B：🎤 主持人代抽舞台（僅會長切換時顯示） ==================== -->
+    <div id="view-mode-host-wall" class="hidden space-y-5">
+      <main class="proxy-stage-container rounded-3xl p-5 sm:p-8 text-center relative overflow-hidden">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-white/15 mb-6 text-left">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-600 text-white text-xs font-black">
+              <span>🎤 主持人一鍵隨機代抽舞台（完全不劇透）</span>
+            </div>
+            <p class="text-xs text-amber-200/90">
+              系統自動隱藏所有未開獎品，幫進不來網頁的成員點擊「隨機抽一盒」➔ 顯示提示語 ➔ 決定「再換一個（限1次）」或「當場開箱」！
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 bg-black/45 p-2.5 rounded-2xl border border-amber-400/40 shrink-0">
+            <label for="proxy-target-select" class="text-xs font-black text-amber-300 whitespace-nowrap">
+              👤 目前代抽對象：
+            </label>
+            <select id="proxy-target-select" onchange="handleProxyTargetChange(this.value)"
+              class="px-3 py-2 rounded-xl bg-slate-900 border border-amber-400 text-white text-xs sm:text-sm font-black focus:outline-none min-w-[160px]">
+              <option value="">-- 請先排定順序或選擇成員 --</option>
+            </select>
+            <span class="text-xs font-black text-red-200 px-2" id="proxy-pool-counter">剩餘：0 / 0 盒</span>
+          </div>
+        </div>
+
+        <div id="proxy-stage-content" class="min-h-[320px] flex flex-col items-center justify-center">
+          <!-- 由 JS 即時渲染單一神秘盲盒與換盒/開箱決策按鈕 -->
+        </div>
+      </main>
+    </div>
+
+    <!-- ==================== 4. 已開箱戰利品紀錄牆 ==================== -->
+    <section class="bg-slate-950/80 border-2 border-emerald-600/50 rounded-3xl p-5 sm:p-6 backdrop-blur-md space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-black text-lg text-amber-300 flex items-center gap-2">
+            <span>🏆 已開箱聖誕戰利品紀錄牆</span>
+          </h3>
+          <p class="text-xs text-slate-400">無論透過「線上連線」或「主持人代抽」開箱，所有戰利品都會同步彙整於此，方便按交易！</p>
+        </div>
+        <span class="px-3 py-1 rounded-full bg-emerald-900/80 border border-emerald-500/40 text-emerald-300 text-xs font-black" id="opened-count-badge">
+          已開箱：0 份
+        </span>
+      </div>
+
+      <div id="opened-gifts-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- 動態產生已開箱戰利品卡片 -->
+      </div>
+
+      <div id="empty-opened-state" class="text-center py-8 bg-white/5 rounded-2xl border border-dashed border-white/15">
+        <div class="text-3xl mb-1">🧦</div>
+        <p class="text-xs sm:text-sm text-slate-400">尚未有人開箱，快抽出第一個聖誕盲盒吧！</p>
+      </div>
+    </section>
+
+    <!-- ==================== 頁尾活動資訊提醒 ==================== -->
+    <footer class="bg-black/50 border border-amber-500/30 rounded-2xl p-4 text-center text-xs text-slate-300 space-y-1">
+      <div class="font-black text-amber-300 text-sm">🎄 《楓之谷》公會聖誕交換禮物活動備忘 🎄</div>
+      <p>📅 活動時間：<span class="text-white font-bold">12/20 晚上 9:00</span> ｜ 📍 集合地點：<span class="text-white font-bold">弓箭手村遊樂中心</span></p>
+      <p>💰 禮物規則：每人準備最低價值 <span class="text-amber-300 font-bold">2,000 萬楓幣</span> 禮物（單一精品或驚喜組合包皆可），開箱後請現場按交易！</p>
+    </footer>
+
+  </div>
+
+  <!-- ==================== 穩定版分節點同步引擎（零覆蓋競態 + 帶參邀請連結 + 真實斷線偵測 + 全場同步開箱） ==================== -->
+  <script>
+    // 應用程式全域狀態
+    let state = {
+      roomId: '',
+      ign: '',
+      role: 'host', // 'host' | 'member'
+      hostPassword: '',
+      firebaseUrl: '',
+      playMode: 'online', // 'online' | 'host_wall'
+      proxyTargetName: '',
+      clientId: 'c_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36),
+      gifts: [],
+      members: [],
+      roomState: {
+        hostPassword: '',
+        participants: [],
+        turnOrder: [],
+        currentTurnIndex: 0,
+        stagePhase: 'waiting',
+        drawnGiftId: null,
+        hasSwapped: false,
+        lastOpenedEvent: null
+      }
+    };
+
+    let syncChannel = null;
+    let pollTimeoutId = null;
+    let heartbeatTimeoutId = null;
+    let isPollingActive = false;
+    let isActionBusy = false;
+    let consecutiveSyncErrors = 0;
+    let lastErrorToastAt = 0;
+    let lastSeenUnboxEventId = null;
+    let lastRenderSigs = {};
+
+    function renderIfChanged(key, dataObj, renderFn) {
+      const sig = JSON.stringify(dataObj);
+      if (lastRenderSigs[key] !== sig) {
+        lastRenderSigs[key] = sig;
+        renderFn();
+      }
+    }
+
+    // 1. 產生飄雪背景
+    function createSnowflakes() {
+      const container = document.getElementById('snow-container');
+      const flakes = ['❄', '❅', '❆', '🍁'];
+      for (let i = 0; i < 24; i++) {
+        const el = document.createElement('div');
+        el.className = 'snowflake';
+        el.textContent = flakes[Math.floor(Math.random() * flakes.length)];
+        el.style.left = Math.random() * 100 + 'vw';
+        el.style.fontSize = (Math.random() * 12 + 10) + 'px';
+        el.style.animationDuration = (Math.random() * 8 + 7) + 's';
+        el.style.animationDelay = (Math.random() * 5) + 's';
+        container.appendChild(el);
+      }
+    }
+    createSnowflakes();
+
+    // 2. 網路工具：逾時防護與 Firebase 網址清理防呆
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function normalizeFirebaseUrl(rawUrl) {
+      const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+      if (!trimmed) return { valid: true, url: '' };
+
+      if (trimmed.includes('console.firebase.google.com')) {
+        return {
+          valid: false,
+          url: '',
+          error: '請貼上 Firebase Realtime Database 的資料庫網址（https://xxx.firebasedatabase.app），而不是管理後台網址！'
+        };
+      }
+
+      let candidate = trimmed;
+      if (!/^https?:\/\//i.test(candidate)) {
+        candidate = 'https://' + candidate;
+      }
+
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== 'https:') {
+          return { valid: false, url: '', error: 'Firebase 網址必須以 https:// 開頭！' };
+        }
+        if (!parsed.hostname.includes('firebaseio.com') && !parsed.hostname.includes('firebasedatabase.app')) {
+          return {
+            valid: false,
+            url: '',
+            error: '網址格式不像 Firebase Realtime Database（應包含 firebasedatabase.app 或 firebaseio.com）。'
+          };
+        }
+        return { valid: true, url: parsed.origin };
+      } catch (e) {
+        return { valid: false, url: '', error: 'Firebase 網址格式不正確，請重新檢查！' };
+      }
+    }
+
+    function updateSyncModeBadge() {
+      const val = document.getElementById('input-firebase-url').value.trim();
+      const badge = document.getElementById('sync-mode-badge');
+      if (!val) {
+        badge.textContent = '目前：同機多分頁即時同步';
+        badge.className = 'text-[11px] font-black text-emerald-700';
+      } else if (!normalizeFirebaseUrl(val).valid) {
+        badge.textContent = '目前：Firebase 網址格式有誤';
+        badge.className = 'text-[11px] font-black text-red-600';
+      } else {
+        badge.textContent = '目前：Firebase 雲端跨裝置即時同步';
+        badge.className = 'text-[11px] font-black text-indigo-700';
+      }
+    }
+
+    function getUrlInviteParams() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        let room = (params.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+        let db = (params.get('db') || '').trim();
+        if (!room && !db && window.location.hash.includes('room=')) {
+          const hashParams = new URLSearchParams(window.location.hash.replace(/^#\/?/, ''));
+          room = (hashParams.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+          db = (hashParams.get('db') || '').trim();
+        }
+        return { room, db };
+      } catch (e) {
+        return { room: '', db: '' };
+      }
+    }
+
+    // 3. 初始化登入畫面（支援邀請連結自動帶入房號與 Firebase 網址）
+    function initLoginScreen() {
+      const invite = getUrlInviteParams();
+
+      if (invite.room || invite.db) {
+        if (invite.room) document.getElementById('input-room').value = invite.room;
+        if (invite.db) document.getElementById('input-firebase-url').value = invite.db;
+
+        // 透過邀請連結進入預設選中「公會參加者（免密碼）」
+        document.querySelectorAll('input[name="role"]').forEach(r => {
+          r.checked = (r.value === 'member');
+        });
+        handleRoleSelectionChange('member');
+        showToast('🔗 已自動套用邀請連結的房間與跨裝置連線設定，輸入遊戲 ID 即可加入！', 'success');
+      } else {
+        handleRoleSelectionChange('host');
+      }
+
+      try {
+        const savedRaw = localStorage.getItem('maple_xmas_last_session');
+        if (savedRaw) {
+          const saved = JSON.parse(savedRaw);
+          if (saved && saved.ign && saved.roomId) {
+            const banner = document.getElementById('last-session-banner');
+            const infoEl = document.getElementById('last-session-info');
+            const roleLabel = saved.role === 'host' ? '👑 會長' : '🎅 參加者';
+            infoEl.textContent = `${saved.ign}（${roleLabel}｜房間：${saved.roomId}）`;
+            banner.classList.remove('hidden');
+
+            if (!invite.room) document.getElementById('input-room').value = saved.roomId;
+            if (!document.getElementById('input-ign').value) document.getElementById('input-ign').value = saved.ign;
+            if (!invite.db && saved.firebaseUrl) {
+              document.getElementById('input-firebase-url').value = saved.firebaseUrl;
+            }
+          }
+        }
+      } catch (e) {}
+
+      updateSyncModeBadge();
+    }
+
+    // 一鍵繼續上次紀錄
+    window.resumeLastSession = async function() {
+      try {
+        const savedRaw = localStorage.getItem('maple_xmas_last_session');
+        if (!savedRaw) return;
+        const saved = JSON.parse(savedRaw);
+
+        document.getElementById('input-room').value = saved.roomId || 'MAPLE1220';
+        document.getElementById('input-ign').value = saved.ign || '';
+        document.getElementById('input-firebase-url').value = saved.firebaseUrl || '';
+        updateSyncModeBadge();
+
+        document.querySelectorAll('input[name="role"]').forEach(r => {
+          r.checked = (r.value === (saved.role || 'member'));
+        });
+        handleRoleSelectionChange(saved.role || 'member');
+
+        if (saved.role === 'host' && saved.hostPassword) {
+          document.getElementById('input-host-password').value = saved.hostPassword;
+        }
+
+        await processLoginSubmit();
+      } catch (e) {
+        showToast('無法恢復上次紀錄，請手動填寫表單進入！', 'warning');
+      }
+    };
+
+    window.handleRoleSelectionChange = function(role) {
+      const pwdBox = document.getElementById('host-password-box');
+      const noPwdBox = document.getElementById('member-nopwd-box');
+      if (role === 'host') {
+        pwdBox.classList.remove('hidden');
+        noPwdBox.classList.add('hidden');
+      } else {
+        pwdBox.classList.add('hidden');
+        noPwdBox.classList.remove('hidden');
+      }
+    };
+
+    window.togglePasswordVisibility = function() {
+      const pwdInput = document.getElementById('input-host-password');
+      const toggleBtn = document.getElementById('toggle-pwd-btn');
+      if (pwdInput.type === 'password') {
+        pwdInput.type = 'text';
+        toggleBtn.textContent = '🙈 隱藏';
+      } else {
+        pwdInput.type = 'password';
+        toggleBtn.textContent = '👁️ 顯示';
+      }
+    };
+
+    document.getElementById('input-firebase-url').addEventListener('input', updateSyncModeBadge);
+
+    // 自訂 Toast 通知
+    window.showToast = function(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 border-emerald-300 text-white',
+        error: 'bg-red-600 border-red-300 text-white',
+        warning: 'bg-amber-500 border-amber-200 text-amber-950',
+        info: 'bg-slate-800 border-amber-400 text-white'
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-2xl border-2 shadow-xl font-bold text-sm flex items-center justify-between gap-2 transition-all ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-10px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3600);
+    };
+
+    // 自訂確認彈窗
+    window.showConfirm = function(title, desc, onConfirm) {
+      const modal = document.getElementById('confirm-modal');
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-desc').textContent = desc;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const btnOk = document.getElementById('confirm-ok');
+      const btnCancel = document.getElementById('confirm-cancel');
+
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        btnOk.onclick = null;
+        btnCancel.onclick = null;
+      };
+
+      btnCancel.onclick = cleanup;
+      btnOk.onclick = () => {
+        cleanup();
+        onConfirm();
+      };
+    };
+
+    // ==================== 分節點儲存層（零整包覆蓋競態） ====================
+    function getLocalRoomKey(roomId) {
+      return `maple_xmas_room_data_${roomId}`;
+    }
+
+    function makeSafeKey(str) {
+      const bytes = new TextEncoder().encode(String(str));
+      let hex = 'p_';
+      for (const b of bytes) {
+        hex += b.toString(16).padStart(2, '0');
+      }
+      return hex;
+    }
+
+    function createEmptyRoomTree() {
+      return {
+        meta: { hostPassword: '' },
+        stage: {
+          turnOrder: [],
+          currentTurnIndex: 0,
+          stagePhase: 'waiting',
+          drawnGiftId: null,
+          hasSwapped: false,
+          lastOpenedEvent: null
+        },
+        participants: {},
+        gifts: {},
+        members: {}
+      };
+    }
+
+    // 相容舊版資料結構（沿用舊房號也能正常讀取）
+    function normalizeRoomTree(raw) {
+      const base = createEmptyRoomTree();
+      if (!raw || typeof raw !== 'object') return base;
+
+      const legacyRs = raw.roomState || {};
+      base.meta.hostPassword = (raw.meta && typeof raw.meta.hostPassword === 'string')
+        ? raw.meta.hostPassword
+        : (legacyRs.hostPassword || '');
+
+      const srcStage = raw.stage || legacyRs || {};
+      base.stage = {
+        turnOrder: Array.isArray(srcStage.turnOrder) ? srcStage.turnOrder : [],
+        currentTurnIndex: Number.isFinite(srcStage.currentTurnIndex) ? srcStage.currentTurnIndex : 0,
+        stagePhase: srcStage.stagePhase || 'waiting',
+        drawnGiftId: srcStage.drawnGiftId || null,
+        hasSwapped: !!srcStage.hasSwapped,
+        lastOpenedEvent: srcStage.lastOpenedEvent || null
+      };
+
+      if (raw.participants && !Array.isArray(raw.participants) && typeof raw.participants === 'object') {
+        base.participants = { ...raw.participants };
+      } else if (Array.isArray(legacyRs.participants)) {
+        for (const p of legacyRs.participants) {
+          const obj = typeof p === 'string' ? { name: p, isProxy: false } : p;
+          if (obj && obj.name) {
+            base.participants[makeSafeKey(obj.name)] = { name: obj.name, isProxy: !!obj.isProxy, joinedAt: obj.joinedAt || 0 };
+          }
+        }
+      }
+
+      if (raw.gifts && !Array.isArray(raw.gifts) && typeof raw.gifts === 'object') {
+        base.gifts = { ...raw.gifts };
+      } else if (Array.isArray(raw.gifts)) {
+        for (const g of raw.gifts) {
+          if (g && g.id) base.gifts[g.id] = g;
+        }
+      }
+
+      if (raw.members && typeof raw.members === 'object') {
+        base.members = { ...raw.members };
+      }
+
+      return base;
+    }
+
+    function readLocalTree(roomId) {
+      try {
+        const raw = localStorage.getItem(getLocalRoomKey(roomId));
+        return normalizeRoomTree(raw ? JSON.parse(raw) : null);
+      } catch (e) {
+        return createEmptyRoomTree();
+      }
+    }
+
+    function writeLocalTree(roomId, tree) {
+      try {
+        localStorage.setItem(getLocalRoomKey(roomId), JSON.stringify(tree));
+      } catch (e) {}
+      if (syncChannel) {
+        try { syncChannel.postMessage({ type: 'ROOM_UPDATED', roomId }); } catch (e) {}
+      }
+    }
+
+    async function fetchRoomSnapshot(roomId, firebaseUrl) {
+      if (firebaseUrl) {
+        const res = await fetchWithTimeout(`${firebaseUrl}/rooms/${roomId}.json`, { method: 'GET' }, 8000);
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('PERMISSION_DENIED');
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        return normalizeRoomTree(data);
+      } else {
+        return readLocalTree(roomId);
+      }
+    }
+
+    // ★ 核心修復：只對單一子路徑寫入，絕不整包 PUT 覆蓋整個房間 ★
+    async function writeSubPath(subPath, payload, method = 'PATCH', roomId = state.roomId, firebaseUrl = state.firebaseUrl) {
+      if (firebaseUrl) {
+        const url = `${firebaseUrl}/rooms/${roomId}/${subPath}.json`;
+        const opts = { method };
+        if (method !== 'DELETE') {
+          opts.headers = { 'Content-Type': 'application/json' };
+          opts.body = JSON.stringify(payload);
+        }
+        const res = await fetchWithTimeout(url, opts, 8000);
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('PERMISSION_DENIED');
+        }
+        if (!res.ok) throw new Error(`WRITE HTTP ${res.status}`);
+        return true;
+      } else {
+        const tree = readLocalTree(roomId);
+        applySubPathToLocalTree(tree, subPath, payload, method);
+        writeLocalTree(roomId, tree);
+        return true;
+      }
+    }
+
+    function applySubPathToLocalTree(tree, subPath, payload, method) {
+      const parts = subPath.split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      let cursor = tree;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!cursor[parts[i]] || typeof cursor[parts[i]] !== 'object') {
+          cursor[parts[i]] = {};
+        }
+        cursor = cursor[parts[i]];
+      }
+
+      const lastKey = parts[parts.length - 1];
+      if (method === 'DELETE') {
+        delete cursor[lastKey];
+      } else if (method === 'PUT') {
+        cursor[lastKey] = payload;
+      } else {
+        const current = (cursor[lastKey] && typeof cursor[lastKey] === 'object' && !Array.isArray(cursor[lastKey]))
+          ? cursor[lastKey]
+          : {};
+        cursor[lastKey] = { ...current, ...payload };
+      }
+    }
+
+    async function refreshSnapshotNow() {
+      const tree = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+      handleSyncSuccess(tree);
+      return tree;
+    }
+
+    // ==================== 登入表單驗證與會長密碼鎖檢核 ====================
+    document.getElementById('join-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await processLoginSubmit();
+    });
+
+    async function processLoginSubmit() {
+      const roomCode = document.getElementById('input-room').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const ign = document.getElementById('input-ign').value.trim();
+      const role = document.querySelector('input[name="role"]:checked').value;
+      const inputPwd = document.getElementById('input-host-password').value.trim();
+      const rawFirebase = document.getElementById('input-firebase-url').value;
+
+      if (!roomCode || !ign) {
+        showToast('請完整填寫房間代碼與《楓之谷》遊戲 ID！', 'error');
+        return;
+      }
+
+      const urlCheck = normalizeFirebaseUrl(rawFirebase);
+      if (!urlCheck.valid) {
+        showToast(urlCheck.error, 'error');
+        return;
+      }
+      const cleanFirebaseUrl = urlCheck.url;
+
+      if (role === 'host' && !inputPwd) {
+        showToast('🔐 選擇「👑 會長 / 主辦人」請務必設定或輸入主辦人密碼！', 'warning');
+        document.getElementById('input-host-password').focus();
+        return;
+      }
+
+      const btnJoin = document.getElementById('btn-join');
+      btnJoin.disabled = true;
+      btnJoin.innerHTML = '<span>⏳ 正在驗證身分與連線房間...</span>';
+
+      try {
+        const tree = await fetchRoomSnapshot(roomCode, cleanFirebaseUrl);
+
+        if (role === 'host') {
+          const existingPwd = (tree.meta.hostPassword || '').trim();
+          if (existingPwd && existingPwd !== inputPwd) {
+            showToast('❌ 主辦人密碼錯誤！若你是一般成員，請改選「🎅 公會參加者」登入。', 'error');
+            return;
+          }
+          if (!existingPwd) {
+            await writeSubPath('meta', { hostPassword: inputPwd, createdAt: Date.now() }, 'PATCH', roomCode, cleanFirebaseUrl);
+            tree.meta.hostPassword = inputPwd;
+          }
+        }
+
+        state.roomId = roomCode;
+        state.ign = ign;
+        state.role = role;
+        state.hostPassword = role === 'host' ? inputPwd : '';
+        state.firebaseUrl = cleanFirebaseUrl;
+
+        // 僅寫入自己的成員節點（不影響其他資料）
+        const memberRecord = {
+          uid: state.clientId,
+          ign: state.ign,
+          role: state.role,
+          lastSeen: Date.now()
+        };
+        await writeSubPath(`members/${state.clientId}`, memberRecord, 'PUT', roomCode, cleanFirebaseUrl);
+        tree.members[state.clientId] = memberRecord;
+
+        // 自動將成員加入總名單（僅寫入單一 key）
+        const pKey = makeSafeKey(state.ign);
+        if (!tree.participants[pKey]) {
+          const pRecord = { name: state.ign, isProxy: false, joinedAt: Date.now() };
+          await writeSubPath(`participants/${pKey}`, pRecord, 'PUT', roomCode, cleanFirebaseUrl);
+          tree.participants[pKey] = pRecord;
+        }
+
+        // 記錄目前最新開箱事件 ID，避免剛進房就重複彈出舊視窗
+        if (tree.stage.lastOpenedEvent && tree.stage.lastOpenedEvent.eventId) {
+          lastSeenUnboxEventId = tree.stage.lastOpenedEvent.eventId;
+        }
+
+        try {
+          localStorage.setItem('maple_xmas_last_session', JSON.stringify({
+            roomId: state.roomId,
+            ign: state.ign,
+            role: state.role,
+            hostPassword: state.hostPassword,
+            firebaseUrl: state.firebaseUrl
+          }));
+        } catch (e) {}
+
+        enterMainHall(tree);
+      } catch (err) {
+        if (err.message === 'PERMISSION_DENIED') {
+          showToast('❌ Firebase 讀寫權限被拒（401/403）！請到 Firebase Console → Realtime Database → 規則，確認 .read / .write 為 true。', 'error');
+        } else {
+          showToast(err.message || '連線房間失敗，請檢查網路或網址設定！', 'error');
+        }
+      } finally {
+        btnJoin.disabled = false;
+        btnJoin.innerHTML = '<span>🚪 進入弓箭手村活動大廳</span>';
+      }
+    }
+
+    function enterMainHall(initialTree) {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('main-screen').classList.remove('hidden');
+
+      document.getElementById('header-room-code').textContent = `房間：${state.roomId}`;
+      document.getElementById('header-ign').textContent = state.ign;
+      document.getElementById('header-role-badge').textContent = state.role === 'host' ? '👑 會長/主持人' : '🎅 參加者';
+
+      const hostBtn = document.getElementById('toggle-host-btn');
+      const hostPanel = document.getElementById('host-panel');
+      const modeSwitcher = document.getElementById('host-mode-switcher');
+
+      if (state.role === 'host') {
+        hostBtn.classList.remove('hidden');
+        hostPanel.classList.remove('hidden');
+        modeSwitcher.classList.remove('hidden');
+        switchPlayMode('online', true);
+      } else {
+        hostBtn.classList.add('hidden');
+        hostPanel.classList.add('hidden');
+        modeSwitcher.classList.add('hidden');
+        state.playMode = 'online';
+        document.getElementById('view-mode-online').classList.remove('hidden');
+        document.getElementById('view-mode-host-wall').classList.add('hidden');
+      }
+
+      consecutiveSyncErrors = 0;
+      handleSyncSuccess(initialTree);
+      startSyncListeners();
+
+      if (state.role === 'host') {
+        showToast(`👑 會長驗證成功！房間密碼已鎖定保護獎品清單。`, 'success');
+      } else {
+        showToast(`🎅 歡迎 ${state.ign} 來到弓箭手村遊樂中心！`, 'success');
+      }
+    }
+
+    window.leaveRoom = function() {
+      if (state.roomId) {
+        writeSubPath(`members/${state.clientId}`, null, 'DELETE').catch(() => {});
+      }
+      stopSyncListeners();
+      lastRenderSigs = {};
+      document.getElementById('main-screen').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+      initLoginScreen();
+    };
+
+    window.toggleHostPanel = function() {
+      if (state.role !== 'host') return;
+      document.getElementById('host-panel').classList.toggle('hidden');
+    };
+
+    // ==================== 穩定非重疊同步與獨立心跳 ====================
+    function startSyncListeners() {
+      stopSyncListeners();
+      isPollingActive = true;
+
+      if (!state.firebaseUrl) {
+        if ('BroadcastChannel' in window) {
+          syncChannel = new BroadcastChannel('maple_xmas_sync_channel');
+          syncChannel.onmessage = (event) => {
+            if (event.data && event.data.roomId === state.roomId) {
+              handleSyncSuccess(readLocalTree(state.roomId));
+            }
+          };
+        }
+        window.addEventListener('storage', handleStorageEvent);
+      }
+
+      scheduleNextPoll();
+      scheduleNextHeartbeat();
+    }
+
+    function handleStorageEvent(e) {
+      if (!state.firebaseUrl && e.key === getLocalRoomKey(state.roomId)) {
+        handleSyncSuccess(readLocalTree(state.roomId));
+      }
+    }
+
+    function scheduleNextPoll() {
+      if (!isPollingActive) return;
+      const delay = state.firebaseUrl
+        ? (consecutiveSyncErrors > 0 ? Math.min(2000 * Math.pow(2, consecutiveSyncErrors), 10000) : 1500)
+        : 1200;
+
+      pollTimeoutId = setTimeout(async () => {
+        if (!isPollingActive) return;
+        try {
+          const tree = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+          handleSyncSuccess(tree);
+        } catch (err) {
+          handleSyncError(err);
+        } finally {
+          scheduleNextPoll();
+        }
+      }, delay);
+    }
+
+    // ★ 獨立心跳：只更新自己的 /members/{clientId}，絕不覆蓋整個房間 ★
+    function scheduleNextHeartbeat() {
+      if (!isPollingActive) return;
+      heartbeatTimeoutId = setTimeout(async () => {
+        if (!isPollingActive) return;
+        try {
+          await writeSubPath(`members/${state.clientId}`, {
+            uid: state.clientId,
+            ign: state.ign,
+            role: state.role,
+            lastSeen: Date.now()
+          }, 'PUT');
+        } catch (err) {
+          // 錯誤由輪詢狀態統一呈現
+        } finally {
+          scheduleNextHeartbeat();
+        }
+      }, 12000);
+    }
+
+    function stopSyncListeners() {
+      isPollingActive = false;
+      if (syncChannel) {
+        syncChannel.close();
+        syncChannel = null;
+      }
+      window.removeEventListener('storage', handleStorageEvent);
+      if (pollTimeoutId) {
+        clearTimeout(pollTimeoutId);
+        pollTimeoutId = null;
+      }
+      if (heartbeatTimeoutId) {
+        clearTimeout(heartbeatTimeoutId);
+        heartbeatTimeoutId = null;
+      }
+    }
+
+    function updateConnBadge(status) {
+      const badge = document.getElementById('conn-badge');
+      if (!badge) return;
+      if (status === 'ok') {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-black';
+        badge.innerHTML = state.firebaseUrl
+          ? '<span class="w-2 h-2 rounded-full bg-lime-300 animate-ping"></span> 雲端跨裝置同步中'
+          : '<span class="w-2 h-2 rounded-full bg-lime-300 animate-ping"></span> 即時同步連線中';
+      } else if (status === 'retrying') {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-amber-950 text-xs font-black';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> 網路不穩，重連中...';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-600 text-white text-xs font-black';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-red-200"></span> 雲端連線中斷';
+      }
+    }
+
+    function handleSyncSuccess(tree) {
+      const wasBroken = consecutiveSyncErrors >= 3;
+      consecutiveSyncErrors = 0;
+      updateConnBadge('ok');
+      if (wasBroken) {
+        showToast('✅ 已恢復雲端連線並同步最新狀態！', 'success');
+      }
+      applyRoomSnapshot(tree);
+    }
+
+    function handleSyncError(err) {
+      consecutiveSyncErrors++;
+      const now = Date.now();
+      if (err && err.message === 'PERMISSION_DENIED') {
+        updateConnBadge('error');
+        if (now - lastErrorToastAt > 15000) {
+          lastErrorToastAt = now;
+          showToast('❌ Firebase 權限被拒（可能 30 天測試規則已過期），請檢查資料庫規則！', 'error');
+        }
+      } else if (consecutiveSyncErrors >= 3) {
+        updateConnBadge('error');
+        if (now - lastErrorToastAt > 15000) {
+          lastErrorToastAt = now;
+          showToast('⚠️ 雲端同步中斷，系統正在背景自動重連...', 'warning');
+        }
+      } else {
+        updateConnBadge('retrying');
+      }
+    }
+
+    function applyRoomSnapshot(tree) {
+      if (!tree) return;
+
+      const normalizedTurnOrder = (tree.stage.turnOrder || []).map(item =>
+        typeof item === 'string' ? { name: item, isProxy: false } : item
+      );
+
+      const participantsList = Object.values(tree.participants || {})
+        .filter(p => p && p.name)
+        .sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+
+      state.roomState = {
+        hostPassword: tree.meta.hostPassword || '',
+        participants: participantsList,
+        turnOrder: normalizedTurnOrder,
+        currentTurnIndex: tree.stage.currentTurnIndex || 0,
+        stagePhase: tree.stage.stagePhase || 'waiting',
+        drawnGiftId: tree.stage.drawnGiftId || null,
+        hasSwapped: !!tree.stage.hasSwapped,
+        lastOpenedEvent: tree.stage.lastOpenedEvent || null
+      };
+
+      const giftsArr = Object.values(tree.gifts || {}).filter(g => g && g.id);
+      giftsArr.sort((a, b) => (a.boxNumber || 0) - (b.boxNumber || 0));
+      state.gifts = giftsArr;
+
+      const now = Date.now();
+      state.members = Object.values(tree.members || {})
+        .filter(m => m && m.ign && (now - (m.lastSeen || 0) < 45000));
+
+      // 全場同步開箱特寫彈窗 + 煙火
+      const ev = state.roomState.lastOpenedEvent;
+      if (ev && ev.eventId && ev.eventId !== lastSeenUnboxEventId) {
+        lastSeenUnboxEventId = ev.eventId;
+        if (now - (ev.timestamp || 0) < 30000) {
+          triggerConfetti();
+          openUnboxModal(ev, ev.owner);
+        }
+      }
+
+      syncDefaultProxyTarget();
+      const onlineSig = state.members.map(m => `${m.uid}:${m.ign}:${m.role}`);
+      const rosterSig = { p: state.roomState.participants, t: state.roomState.turnOrder, idx: state.roomState.currentTurnIndex, pt: state.proxyTargetName };
+      const hostGiftsSig = { g: state.gifts, pwd: state.roomState.hostPassword };
+      const turnSig = { t: state.roomState.turnOrder, idx: state.roomState.currentTurnIndex, g: state.gifts.map(g => `${g.id}:${g.status}:${g.owner}`) };
+      const stageSig = {
+        role: state.role,
+        ign: state.ign,
+        playMode: state.playMode,
+        proxyTarget: state.proxyTargetName,
+        turnOrder: state.roomState.turnOrder,
+        idx: state.roomState.currentTurnIndex,
+        phase: state.roomState.stagePhase,
+        drawn: state.roomState.drawnGiftId,
+        swapped: state.roomState.hasSwapped,
+        gifts: state.gifts.map(g => `${g.id}:${g.boxNumber}:${g.status}:${g.hint}:${g.type}`)
+      };
+      const openedSig = state.gifts.filter(g => g.status === 'opened').map(g => `${g.id}:${g.owner}:${g.content}:${g.sender}:${g.openedAt}`);
+
+      renderIfChanged('online', onlineSig, renderOnlineMembers);
+      renderIfChanged('roster', rosterSig, renderRosterList);
+      renderIfChanged('hostGifts', hostGiftsSig, renderHostGiftList);
+      renderIfChanged('turn', turnSig, renderTurnOrder);
+      renderIfChanged('stage', stageSig, renderStage);
+      renderIfChanged('proxyStage', stageSig, renderProxyStage);
+      renderIfChanged('opened', openedSig, renderOpenedGifts);
+    }
+
+    // ==================== 雙模式切換 (僅會長可操作) ====================
+    window.switchPlayMode = function(mode, silent = false, overrideTargetName = null) {
+      if (state.role !== 'host') return;
+      state.playMode = mode;
+
+      const btnOnline = document.getElementById('btn-mode-online');
+      const btnHostWall = document.getElementById('btn-mode-host-wall');
+      const viewOnline = document.getElementById('view-mode-online');
+      const viewHostWall = document.getElementById('view-mode-host-wall');
+
+      if (mode === 'online') {
+        btnOnline.className = 'py-3 px-4 rounded-xl font-black text-sm sm:text-base transition flex flex-wrap items-center justify-center gap-2 border-2 bg-emerald-600 border-emerald-300 text-white shadow-lg';
+        btnHostWall.className = 'py-3 px-4 rounded-xl font-black text-sm sm:text-base transition flex flex-wrap items-center justify-center gap-2 border-2 bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white';
+
+        viewOnline.classList.remove('hidden');
+        viewHostWall.classList.add('hidden');
+        renderStage();
+        if (!silent) showToast('🌐 已切換至【線上多人連線模式】', 'info');
+      } else {
+        btnHostWall.className = 'py-3 px-4 rounded-xl font-black text-sm sm:text-base transition flex flex-wrap items-center justify-center gap-2 border-2 bg-gradient-to-r from-red-600 to-amber-600 border-amber-300 text-white shadow-lg';
+        btnOnline.className = 'py-3 px-4 rounded-xl font-black text-sm sm:text-base transition flex flex-wrap items-center justify-center gap-2 border-2 bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white';
+
+        viewHostWall.classList.remove('hidden');
+        viewOnline.classList.add('hidden');
+
+        if (overrideTargetName) {
+          state.proxyTargetName = overrideTargetName;
+        } else {
+          syncDefaultProxyTarget();
+        }
+        renderProxyStage();
+        if (!silent) showToast('🎤 已切換至【主持人一鍵隨機代抽舞台】！', 'info');
+      }
+    };
+
+    function syncDefaultProxyTarget() {
+      const { turnOrder, currentTurnIndex, participants } = state.roomState;
+      if (turnOrder && turnOrder.length > 0) {
+        const activeObj = turnOrder[currentTurnIndex % turnOrder.length];
+        if (activeObj && activeObj.name) {
+          state.proxyTargetName = activeObj.name;
+          return;
+        }
+      }
+      if (!state.proxyTargetName && participants && participants.length > 0) {
+        const proxyFirst = participants.find(p => p.isProxy) || participants[0];
+        state.proxyTargetName = proxyFirst.name;
+      }
+    }
+
+    window.handleProxyTargetChange = function(newTarget) {
+      state.proxyTargetName = newTarget;
+      renderProxyStage();
+    };
+
+    // ==================== 畫面渲染 ====================
+    function renderOnlineMembers() {
+      const container = document.getElementById('online-members-list');
+      document.getElementById('online-count').textContent = state.members.length;
+
+      container.innerHTML = state.members.map(m => {
+        const isMe = m.uid === state.clientId;
+        const isHost = m.role === 'host';
+        return `
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
+            isMe ? 'bg-amber-400 text-amber-950 ring-2 ring-white' : 'bg-slate-800 text-emerald-200 border border-emerald-600/60'
+          }">
+            <span>${isHost ? '👑' : '🌐'}</span>
+            <span>${escapeHtml(m.ign)}</span>
+            ${isMe ? '<span class="text-[10px] opacity-80">(你)</span>' : ''}
+          </span>
+        `;
+      }).join('');
+    }
+
+    function renderRosterList() {
+      const container = document.getElementById('participant-roster-list');
+      const countLabel = document.getElementById('roster-count-label');
+      const selectEl = document.getElementById('proxy-target-select');
+
+      const list = state.roomState.participants || [];
+      if (countLabel) {
+        const proxyCount = list.filter(p => p.isProxy).length;
+        countLabel.textContent = `共 ${list.length} 人（🌐 線上 ${list.length - proxyCount} ｜ 🎤 代抽 ${proxyCount}）`;
+      }
+
+      if (container) {
+        if (list.length === 0) {
+          container.innerHTML = `<span class="text-xs text-slate-400 italic py-2">尚無參加者，請輸入成員 ID 或載入測試資料...</span>`;
+        } else {
+          container.innerHTML = list.map((p, idx) => `
+            <div class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-xl border text-xs font-bold ${
+              p.isProxy
+                ? 'bg-red-50 border-red-300 text-red-900'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            }">
+              <span>${escapeHtml(p.name)}</span>
+              <button type="button" onclick="toggleParticipantProxy(${idx})"
+                class="px-2 py-0.5 rounded-lg text-[11px] font-black transition ${
+                  p.isProxy
+                    ? 'bg-red-600 hover:bg-red-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }">
+                ${p.isProxy ? '🎤 需代抽' : '🌐 線上'}
+              </button>
+              <button type="button" onclick="removeParticipant(${idx})"
+                class="w-5 h-5 rounded-md hover:bg-black/10 text-slate-500 hover:text-red-700 flex items-center justify-center font-black">
+                ×
+              </button>
+            </div>
+          `).join('');
+        }
+      }
+
+      if (selectEl) {
+        const { turnOrder, currentTurnIndex } = state.roomState;
+        const activeTurnName = (turnOrder && turnOrder.length > 0)
+          ? turnOrder[currentTurnIndex % turnOrder.length].name
+          : '';
+
+        if (list.length === 0) {
+          selectEl.innerHTML = `<option value="">-- 尚無名單（請至控制中心新增）--</option>`;
+        } else {
+          selectEl.innerHTML = list.map(p => {
+            const isTurn = p.name === activeTurnName;
+            const selected = p.name === state.proxyTargetName ? 'selected' : '';
+            const tag = p.isProxy ? '🎤 需代抽' : '🌐 線上';
+            return `<option value="${escapeHtml(p.name)}" ${selected}>${isTurn ? '👉 [目前順位] ' : ''}${escapeHtml(p.name)} (${tag})</option>`;
+          }).join('');
+        }
+      }
+    }
+
+    function renderTurnOrder() {
+      const { turnOrder, currentTurnIndex } = state.roomState;
+      const banner = document.getElementById('turn-banner');
+      const unopenedCount = state.gifts.filter(g => g.status !== 'opened').length;
+
+      document.getElementById('remaining-boxes-badge').textContent = `剩餘未開盲盒：${unopenedCount} 個`;
+      document.getElementById('stage-pool-counter').textContent = `🎁 盲盒池剩餘：${unopenedCount} / ${state.gifts.length} 個`;
+      document.getElementById('proxy-pool-counter').textContent = `剩餘：${unopenedCount} / ${state.gifts.length} 盒`;
+
+      if (!turnOrder || turnOrder.length === 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      banner.classList.remove('hidden');
+      const activeIdx = currentTurnIndex % turnOrder.length;
+
+      document.getElementById('turn-order-pills').innerHTML = turnOrder.map((pObj, idx) => {
+        const isCurrent = idx === activeIdx;
+        const hasWon = state.gifts.some(g => g.status === 'opened' && g.owner === pObj.name);
+        const modeIcon = pObj.isProxy ? '🎤' : '🌐';
+        return `
+          <span class="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+            isCurrent
+              ? 'bg-amber-400 text-amber-950 scale-105 shadow-md ring-2 ring-white font-black'
+              : hasWon
+                ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-600/50 line-through opacity-75'
+                : pObj.isProxy
+                  ? 'bg-red-950/70 text-red-200 border border-red-500/40'
+                  : 'bg-black/45 text-slate-300 border border-white/15'
+          }">
+            <span>${idx + 1}.</span>
+            <span>${modeIcon}</span>
+            <span>${escapeHtml(pObj.name)}</span>
+            ${hasWon ? '<span>✅</span>' : ''}
+          </span>
+        `;
+      }).join('');
+    }
+
+    // ==================== 模式 A 渲染：線上多人連線單鍵抽盒舞台 ====================
+    function renderStage() {
+      const stageEl = document.getElementById('stage-content');
+      const { turnOrder, currentTurnIndex, stagePhase, drawnGiftId, hasSwapped } = state.roomState;
+      const unopenedGifts = state.gifts.filter(g => g.status !== 'opened');
+
+      if (state.gifts.length === 0) {
+        stageEl.innerHTML = `
+          <div class="max-w-md mx-auto space-y-3 py-6">
+            <div class="text-6xl">🎄</div>
+            <h2 class="text-xl sm:text-2xl font-black text-amber-300">聖誕盲盒池目前是空的喔！</h2>
+            <p class="text-sm text-slate-300">請會長 / 主持人開啟上方「⚙️ 活動控制中心」新增禮物，或一鍵載入 8 份測試禮物。</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (unopenedGifts.length === 0) {
+        stageEl.innerHTML = `
+          <div class="max-w-lg mx-auto space-y-4 py-6">
+            <div class="text-6xl animate-bounce">🎊</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-amber-300">全數聖誕盲盒皆已開箱完畢！</h2>
+            <p class="text-sm text-slate-200 leading-relaxed">
+              請所有得主查看下方「🏆 已開箱聖誕戰利品紀錄牆」，並在【弓箭手村遊樂中心】向送禮人按交易領取禮物，最後一起拍張聖誕大合照吧！📸
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      if (!turnOrder || turnOrder.length === 0) {
+        stageEl.innerHTML = `
+          <div class="max-w-md mx-auto space-y-4 py-6">
+            <div class="text-6xl">🎲</div>
+            <h2 class="text-xl sm:text-2xl font-black text-amber-300">已準備好 ${unopenedGifts.length} 個聖誕盲盒！</h2>
+            <p class="text-sm text-slate-300">請等待會長 / 主持人排定全體抽籤順序後即可開始抽獎！</p>
+            ${state.role === 'host' ? `
+              <div class="flex flex-wrap justify-center gap-3 pt-2">
+                <button onclick="generateTurnOrder()" class="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow-lg transition">
+                  🔀 隨機決定全體順序
+                </button>
+                <button onclick="switchPlayMode('host_wall')" class="px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-amber-950 font-black text-sm shadow-lg transition">
+                  🎤 切換主持人代抽舞台
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+        return;
+      }
+
+      const activeIdx = currentTurnIndex % turnOrder.length;
+      const activeObj = turnOrder[activeIdx];
+      const activePlayer = activeObj.name;
+      const isProxyTurn = !!activeObj.isProxy;
+      const isMyTurn = activePlayer === state.ign;
+
+      const proxyAlertBanner = (isProxyTurn && state.role === 'host') ? `
+        <div class="w-full max-w-xl mx-auto mb-5 bg-gradient-to-r from-red-600/90 to-amber-600/90 border-2 border-amber-200 rounded-2xl p-4 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+          <div class="flex items-center gap-3">
+            <span class="text-3xl shrink-0">🎤</span>
+            <div>
+              <div class="text-xs font-black text-amber-200 uppercase">目前輪到進不來網頁的成員</div>
+              <div class="text-sm sm:text-base font-black text-white">
+                輪到【${escapeHtml(activePlayer)}】（主持人代抽成員）！
+              </div>
+            </div>
+          </div>
+          <button onclick="switchToCurrentProxyTarget()"
+            class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white hover:bg-amber-100 text-red-700 font-black text-xs sm:text-sm shadow-md transition shrink-0">
+            🎤 立即幫他代抽
+          </button>
+        </div>
+      ` : '';
+
+      if (stagePhase === 'deciding' && drawnGiftId) {
+        const drawnGift = state.gifts.find(g => g.id === drawnGiftId && g.status !== 'opened');
+        if (!drawnGift) {
+          stageEl.innerHTML = `<div class="text-amber-300 font-bold">正在同步盲盒狀態...</div>`;
+          return;
+        }
+
+        const isLastBox = unopenedGifts.length === 1;
+        const canSwap = !hasSwapped && !isLastBox;
+
+        stageEl.innerHTML = `
+          ${proxyAlertBanner}
+          <div class="w-full max-w-xl mx-auto space-y-5">
+            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-600/40 border border-indigo-400/50 text-indigo-100 text-sm font-black">
+              <span>🎯 目前正在決策的玩家：</span>
+              <span class="text-amber-300 text-base underline">${escapeHtml(activePlayer)}</span>
+            </div>
+
+            <div class="stage-gift-box relative rounded-3xl p-6 sm:p-8 text-center max-w-md mx-auto overflow-hidden">
+              <div class="ribbon-v"></div>
+              <div class="ribbon-h"></div>
+
+              <div class="relative z-10 flex items-center justify-between gap-2 mb-4">
+                <span class="px-3.5 py-1 rounded-full bg-amber-400 text-amber-950 font-black text-sm shadow">
+                  ${drawnGift.boxNumber}號 神秘盲盒
+                </span>
+                <span class="px-3 py-1 rounded-full bg-black/50 text-amber-200 text-xs font-bold border border-amber-400/40">
+                  ${drawnGift.type === '單一精品' ? '💎 單一精品' : '🎒 驚喜組合包'}
+                </span>
+              </div>
+
+              <div class="relative z-10 my-3">
+                <div class="text-6xl mb-3">🎁</div>
+                <div class="bg-black/55 backdrop-blur-sm rounded-2xl p-4 border-2 border-amber-300/60 shadow-inner">
+                  <div class="text-xs text-amber-300 font-black tracking-wider mb-1">✨ 盲盒上的提示語 ✨</div>
+                  <div class="text-xl sm:text-2xl font-black text-white leading-snug">
+                    「${escapeHtml(drawnGift.hint)}」
+                  </div>
+                </div>
+              </div>
+
+              <div class="relative z-10 mt-3 text-xs text-amber-200/90 font-bold">
+                ${isLastBox ? '⚠️ 這是池子裡最後 1 個盲盒囉！' : hasSwapped ? '🔒 已經使用過本回合的換盒機會囉！' : '🤔 憑這句提示，要留下它還是再換一個？'}
+              </div>
+            </div>
+
+            ${isMyTurn ? `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <button onclick="handleSwapBox()" ${canSwap ? '' : 'disabled'}
+                  class="py-4 px-5 rounded-2xl font-black text-base shadow-xl transition flex flex-col items-center justify-center ${
+                    canSwap
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white cursor-pointer transform hover:-translate-y-0.5'
+                      : 'bg-slate-700/80 text-slate-400 border border-slate-600 cursor-not-allowed'
+                  }">
+                  <span>${canSwap ? '🔄 再換一個！（剩餘 1 次機會）' : isLastBox ? '🚫 已是最後一個盲盒' : '🚫 已無換盒機會'}</span>
+                  <span class="text-[11px] font-medium opacity-90 mt-0.5">
+                    ${canSwap ? '將此盒放回池中，重新隨機抽一盒' : '只能直接開箱這份禮物囉！'}
+                  </span>
+                </button>
+
+                <button onclick="handleOpenDrawnBox()"
+                  class="py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-black text-base shadow-xl transition transform hover:-translate-y-0.5 flex flex-col items-center justify-center pulse-glow-btn">
+                  <span>🎁 決定就是它了！當場開箱</span>
+                  <span class="text-[11px] font-medium opacity-90 mt-0.5">全場同步揭曉禮物內容與送禮人</span>
+                </button>
+              </div>
+            ` : `
+              <div class="bg-black/40 border border-white/15 rounded-2xl py-3.5 px-5 text-sm text-amber-200 font-bold animate-pulse">
+                👀 正在等待 <span class="text-white underline">${escapeHtml(activePlayer)}</span> 決定要「換一個」還是「當場開箱」...
+              </div>
+            `}
+          </div>
+        `;
+        return;
+      }
+
+      stageEl.innerHTML = `
+        ${proxyAlertBanner}
+        <div class="w-full max-w-lg mx-auto space-y-6 py-2">
+          <div class="space-y-2">
+            <div class="text-xs font-black tracking-widest text-amber-400 uppercase">NEXT CHALLENGER</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white">
+              目前輪到：<span class="text-amber-300 underline decoration-red-500 decoration-4">${escapeHtml(activePlayer)}</span>
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-300">
+              按下抽獎鍵後將隨機抽出 1 個神秘盲盒並顯示提示語，每人各有 <span class="text-amber-300 font-bold">1 次</span> 換盒機會！
+            </p>
+          </div>
+
+          <div class="text-7xl my-2 select-none animate-bounce">🎰</div>
+
+          ${isMyTurn ? `
+            <div class="pt-2">
+              <button onclick="handleDrawRandomBox()"
+                class="w-full sm:w-auto px-8 py-5 rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white font-black text-lg sm:text-xl shadow-2xl transition transform hover:scale-105 active:scale-95 pulse-glow-btn">
+                🎲 點擊隨機抽取一個盲盒！
+              </button>
+            </div>
+          ` : `
+            <div class="bg-black/45 border border-white/15 rounded-2xl py-4 px-6 text-sm sm:text-base text-slate-200 font-bold">
+              ⏳ 等待 <span class="text-amber-300 font-black">${escapeHtml(activePlayer)}</span> 按下抽盲盒按鈕中...
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    window.switchToCurrentProxyTarget = function() {
+      const { turnOrder, currentTurnIndex } = state.roomState;
+      const activeObj = turnOrder && turnOrder.length > 0 ? turnOrder[currentTurnIndex % turnOrder.length] : null;
+      switchPlayMode('host_wall', false, activeObj ? activeObj.name : null);
+    };
+
+    // ==================== 模式 B 渲染：主持人代抽舞台 ====================
+    function renderProxyStage() {
+      const stageEl = document.getElementById('proxy-stage-content');
+      if (!stageEl) return;
+
+      const { stagePhase, drawnGiftId, hasSwapped, turnOrder, currentTurnIndex } = state.roomState;
+      const unopenedGifts = state.gifts.filter(g => g.status !== 'opened');
+      const targetName = state.proxyTargetName || '現場代抽成員';
+
+      if (state.gifts.length === 0) {
+        stageEl.innerHTML = `
+          <div class="max-w-md mx-auto space-y-3 py-6">
+            <div class="text-6xl">🎄</div>
+            <h2 class="text-xl sm:text-2xl font-black text-amber-300">聖誕盲盒池目前是空的喔！</h2>
+            <p class="text-sm text-slate-300">請開啟上方「⚙️ 活動控制中心」新增禮物，或一鍵載入 8 份測試禮物。</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (unopenedGifts.length === 0) {
+        stageEl.innerHTML = `
+          <div class="max-w-lg mx-auto space-y-4 py-6">
+            <div class="text-6xl animate-bounce">🎊</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-amber-300">所有盲盒皆已開箱完畢！</h2>
+            <p class="text-sm text-slate-200 leading-relaxed">
+              全公會的聖誕禮物都已經揭曉囉！請大家查看下方「🏆 已開箱聖誕戰利品紀錄牆」並在弓箭手村遊樂中心按交易！
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      if (stagePhase === 'deciding' && drawnGiftId) {
+        const drawnGift = state.gifts.find(g => g.id === drawnGiftId && g.status !== 'opened');
+        if (!drawnGift) {
+          stageEl.innerHTML = `<div class="text-amber-300 font-bold">正在同步盲盒狀態...</div>`;
+          return;
+        }
+
+        const isLastBox = unopenedGifts.length === 1;
+        const canSwap = !hasSwapped && !isLastBox;
+
+        stageEl.innerHTML = `
+          <div class="w-full max-w-xl mx-auto space-y-5">
+            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/25 border border-amber-300/60 text-amber-100 text-sm font-black">
+              <span>🎤 主持人正在為</span>
+              <span class="text-amber-300 text-base underline">${escapeHtml(targetName)}</span>
+              <span>代抽決策中</span>
+            </div>
+
+            <div class="stage-gift-box relative rounded-3xl p-6 sm:p-8 text-center max-w-md mx-auto overflow-hidden">
+              <div class="ribbon-v"></div>
+              <div class="ribbon-h"></div>
+
+              <div class="relative z-10 flex items-center justify-between gap-2 mb-4">
+                <span class="px-3.5 py-1 rounded-full bg-amber-400 text-amber-950 font-black text-base shadow">
+                  ${drawnGift.boxNumber}號 神秘盲盒
+                </span>
+                <span class="px-3 py-1 rounded-full bg-black/50 text-amber-200 text-xs font-bold border border-amber-400/40">
+                  ${drawnGift.type === '單一精品' ? '💎 單一精品' : '🎒 驚喜組合包'}
+                </span>
+              </div>
+
+              <div class="relative z-10 my-3">
+                <div class="text-6xl mb-3">🎁</div>
+                <div class="bg-black/60 backdrop-blur-sm rounded-2xl p-4 border-2 border-amber-300/70 shadow-inner">
+                  <div class="text-xs text-amber-300 font-black tracking-wider mb-1">✨ 盲盒上的一句提示 ✨</div>
+                  <div class="text-2xl sm:text-3xl font-black text-white leading-snug">
+                    「${escapeHtml(drawnGift.hint)}」
+                  </div>
+                </div>
+              </div>
+
+              <div class="relative z-10 mt-3 text-xs text-amber-200 font-bold">
+                ${isLastBox ? '⚠️ 這是池子裡最後 1 個盲盒囉！' : hasSwapped ? '🔒 已使用過唯一 1 次換盒機會，只能開箱囉！' : `🗣️ 請在語音詢問【${escapeHtml(targetName)}】：要留下這盒，還是換一個？`}
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <button onclick="handleSwapBox()" ${canSwap ? '' : 'disabled'}
+                class="py-4 px-5 rounded-2xl font-black text-base shadow-xl transition flex flex-col items-center justify-center ${
+                  canSwap
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white cursor-pointer transform hover:-translate-y-0.5'
+                    : 'bg-slate-700/80 text-slate-400 border border-slate-600 cursor-not-allowed'
+                }">
+                <span>${canSwap ? '🔄 幫他再換一個！（剩餘 1 次機會）' : isLastBox ? '🚫 已是最後一個盲盒' : '🚫 已無換盒機會'}</span>
+                <span class="text-[11px] font-medium opacity-90 mt-0.5">
+                  ${canSwap ? '放回此盲盒，重新隨機抽另一盒' : '每回合最多只能換 1 次喔！'}
+                </span>
+              </button>
+
+              <button onclick="handleProxyOpenBox()"
+                class="py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-black text-base shadow-xl transition transform hover:-translate-y-0.5 flex flex-col items-center justify-center pulse-glow-btn">
+                <span>🎁 決定就是它了！當場開箱</span>
+                <span class="text-[11px] font-medium opacity-90 mt-0.5">立即翻開獎品內容並記錄得主</span>
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const isNextOnline = turnOrder && turnOrder.length > 0 && !turnOrder[currentTurnIndex % turnOrder.length].isProxy;
+
+      stageEl.innerHTML = `
+        <div class="w-full max-w-lg mx-auto space-y-6 py-2">
+          <div class="space-y-2">
+            <div class="text-xs font-black tracking-widest text-amber-400 uppercase">HOST PROXY DRAW STAGE</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white">
+              目前代抽對象：<span class="text-amber-300 underline decoration-red-500 decoration-4">${escapeHtml(targetName)}</span>
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-300">
+              點擊下方按鈕將從未開箱的 <span class="text-amber-300 font-bold">${unopenedGifts.length} 個</span> 盲盒中隨機抽出 1 盒（不劇透內容，僅顯示提示語）。
+            </p>
+          </div>
+
+          <div class="text-7xl my-2 select-none animate-bounce">🎁</div>
+
+          <div class="pt-1 flex flex-col items-center gap-3">
+            <button onclick="handleDrawRandomBox()"
+              class="w-full sm:w-auto px-8 py-5 rounded-3xl bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white font-black text-lg sm:text-xl shadow-2xl transition transform hover:scale-105 active:scale-95 pulse-glow-btn">
+              🎲 幫他隨機抽一個盲盒！
+            </button>
+
+            ${isNextOnline ? `
+              <button onclick="switchPlayMode('online')"
+                class="px-4 py-2 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-xs font-bold transition">
+                💡 下一位【${escapeHtml(turnOrder[currentTurnIndex % turnOrder.length].name)}】為線上成員，點此切回線上模式 ➔
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOpenedGifts() {
+      const grid = document.getElementById('opened-gifts-grid');
+      const emptyState = document.getElementById('empty-opened-state');
+      const badge = document.getElementById('opened-count-badge');
+
+      const openedList = state.gifts
+        .filter(g => g.status === 'opened')
+        .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0));
+
+      badge.textContent = `已開箱：${openedList.length} / ${state.gifts.length} 份`;
+
+      if (openedList.length === 0) {
+        grid.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+
+      grid.innerHTML = openedList.map(g => {
+        const isMyGift = g.owner === state.ign;
+        return `
+          <div class="rounded-3xl p-4 bg-gradient-to-br from-amber-50 to-white text-slate-800 border-2 ${isMyGift ? 'border-red-500 ring-2 ring-amber-300' : 'border-emerald-500'} shadow-lg flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-black">
+                  ${g.boxNumber}號 盲盒
+                </span>
+                <span class="text-xs font-bold text-slate-500">${escapeHtml(g.type)}</span>
+              </div>
+
+              <div class="flex items-center gap-1.5 text-sm font-black text-indigo-800 mb-2">
+                <span>🎉 得主：</span>
+                <span class="text-base ${isMyGift ? 'text-red-600' : 'text-indigo-800'}">${escapeHtml(g.owner || '現場代抽')} ${isMyGift ? '(你)' : ''}</span>
+              </div>
+
+              <div class="bg-amber-100/70 rounded-2xl p-3 border border-amber-200 mb-2">
+                <div class="text-[11px] text-amber-800 font-bold">✨ 實際獎品內容：</div>
+                <div class="text-sm font-black text-slate-900 mt-0.5 break-words">${escapeHtml(g.content)}</div>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
+              <span class="text-slate-500 truncate max-w-[60%]">提示：「${escapeHtml(g.hint)}」</span>
+              <span class="font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0 ml-1">
+                🎅 ${escapeHtml(g.sender)}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderHostGiftList() {
+      const container = document.getElementById('host-gift-list');
+      document.getElementById('host-gift-count').textContent = `共 ${state.gifts.length} 份禮物`;
+
+      const pwdStatusEl = document.getElementById('host-pwd-status-badge');
+      if (pwdStatusEl) {
+        pwdStatusEl.textContent = state.roomState.hostPassword
+          ? `🔐 密碼保護中 (${state.roomState.hostPassword})`
+          : '🔓 尚未設定密碼';
+      }
+
+      if (state.gifts.length === 0) {
+        container.innerHTML = `<div class="text-center py-8 text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-300">尚未新增任何禮物盲盒</div>`;
+        return;
+      }
+
+      container.innerHTML = state.gifts.map(g => {
+        const isOpened = g.status === 'opened';
+        return `
+          <div class="flex items-center justify-between gap-2 p-3 rounded-2xl ${isOpened ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'} border text-xs">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5 font-black text-slate-800">
+                <span class="px-2 py-0.5 rounded ${isOpened ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-900'}">${g.boxNumber}號</span>
+                <span class="text-emerald-700">[送禮: ${escapeHtml(g.sender)}]</span>
+                ${isOpened ? `<span class="text-indigo-700">➡ 得主: ${escapeHtml(g.owner || '現場代抽')}</span>` : '<span class="text-slate-400">(未開箱)</span>'}
+              </div>
+              <div class="text-slate-600 mt-1 truncate">💡 提示語：${escapeHtml(g.hint)}</div>
+              <div class="text-red-700 font-bold mt-0.5 truncate">🎁 獎品內容：${escapeHtml(g.content)}</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0">
+              <button onclick="startEditGift('${g.id}')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold transition">
+                編輯
+              </button>
+              <button onclick="deleteGift('${g.id}')" class="px-2.5 py-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 font-bold transition">
+                刪除
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==================== 抽盒、換盒與開箱操作（分節點寫入 + 防連點鎖） ====================
+    async function runProtectedAction(fn) {
+      if (isActionBusy) return;
+      isActionBusy = true;
+      try {
+        await fn();
+      } catch (err) {
+        showToast('操作失敗：' + (err.message || '網路異常，請重試'), 'error');
+      } finally {
+        isActionBusy = false;
+      }
+    }
+
+    window.handleDrawRandomBox = async function() {
+      await runProtectedAction(async () => {
+        const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+        const unopened = Object.values(latest.gifts || {}).filter(g => g && g.status !== 'opened');
+        if (unopened.length === 0) {
+          showToast('已經沒有未開箱的盲盒囉！', 'warning');
+          return;
+        }
+        const randomGift = unopened[Math.floor(Math.random() * unopened.length)];
+        await writeSubPath('stage', {
+          stagePhase: 'deciding',
+          drawnGiftId: randomGift.id,
+          hasSwapped: false
+        }, 'PATCH');
+        await refreshSnapshotNow();
+      });
+    };
+
+    window.handleSwapBox = async function() {
+      await runProtectedAction(async () => {
+        const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+        if (latest.stage.hasSwapped) {
+          showToast('你已經使用過本回合的換盒機會囉！', 'warning');
+          return;
+        }
+        const unopened = Object.values(latest.gifts || {}).filter(g => g && g.status !== 'opened');
+        if (unopened.length <= 1) {
+          showToast('池子裡只剩最後 1 個盲盒，無法再換囉！', 'warning');
+          return;
+        }
+        const candidates = unopened.filter(g => g.id !== latest.stage.drawnGiftId);
+        const nextGift = candidates[Math.floor(Math.random() * candidates.length)];
+
+        await writeSubPath('stage', {
+          drawnGiftId: nextGift.id,
+          hasSwapped: true
+        }, 'PATCH');
+        await refreshSnapshotNow();
+        showToast(`🔄 已換成 ${nextGift.boxNumber}號盲盒！請查看新的提示詞！`, 'info');
+      });
+    };
+
+    window.handleOpenDrawnBox = async function() {
+      await executeOpenBoxForPlayer(state.ign);
+    };
+
+    window.handleProxyOpenBox = async function() {
+      const targetName = state.proxyTargetName || '現場代抽成員';
+      await executeOpenBoxForPlayer(targetName);
+    };
+
+    async function executeOpenBoxForPlayer(winnerName) {
+      await runProtectedAction(async () => {
+        const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+        const drawnGiftId = latest.stage.drawnGiftId;
+        if (!drawnGiftId) return;
+
+        const gData = latest.gifts[drawnGiftId];
+        if (!gData) {
+          showToast('盲盒資料不存在', 'error');
+          return;
+        }
+        if (gData.status === 'opened') {
+          showToast('此盲盒已經被開箱囉！', 'warning');
+          await refreshSnapshotNow();
+          return;
+        }
+
+        const openedAt = Date.now();
+        await writeSubPath(`gifts/${drawnGiftId}`, {
+          status: 'opened',
+          owner: winnerName,
+          openedAt
+        }, 'PATCH');
+
+        const turnOrder = latest.stage.turnOrder || [];
+        let nextIdx = latest.stage.currentTurnIndex || 0;
+        if (turnOrder.length > 0) {
+          const currentTurnPlayer = turnOrder[nextIdx % turnOrder.length];
+          const pName = typeof currentTurnPlayer === 'string' ? currentTurnPlayer : currentTurnPlayer.name;
+          if (pName === winnerName) {
+            nextIdx = (nextIdx + 1) % turnOrder.length;
+          }
+        }
+
+        const unboxEvent = {
+          eventId: 'ev_' + openedAt + '_' + Math.random().toString(36).substring(2, 6),
+          giftId: gData.id,
+          boxNumber: gData.boxNumber,
+          type: gData.type,
+          hint: gData.hint,
+          content: gData.content,
+          sender: gData.sender,
+          owner: winnerName,
+          timestamp: openedAt
+        };
+
+        await writeSubPath('stage', {
+          stagePhase: 'waiting',
+          drawnGiftId: null,
+          hasSwapped: false,
+          currentTurnIndex: nextIdx,
+          lastOpenedEvent: unboxEvent
+        }, 'PATCH');
+
+        await refreshSnapshotNow();
+      });
+    }
+
+    // ==================== 參加者總名單管理 ====================
+    window.syncOnlineToRoster = async function(showNotification = false) {
+      if (state.members.length === 0) return;
+      await runProtectedAction(async () => {
+        const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+        const patch = {};
+        let addedCount = 0;
+
+        for (const m of state.members) {
+          if (!m.ign) continue;
+          const pKey = makeSafeKey(m.ign);
+          if (!latest.participants[pKey]) {
+            patch[pKey] = { name: m.ign, isProxy: false, joinedAt: Date.now() + addedCount };
+            addedCount++;
+          }
+        }
+
+        if (addedCount > 0) {
+          await writeSubPath('participants', patch, 'PATCH');
+          await refreshSnapshotNow();
+        }
+        if (showNotification) {
+          showToast(addedCount > 0 ? `✅ 已同步 ${addedCount} 位在線成員至總名單！` : '所有在線成員都已經在總名單內囉！', 'info');
+        }
+      });
+    };
+
+    window.addProxyParticipants = async function() {
+      const textarea = document.getElementById('bulk-proxy-input');
+      const rawText = textarea.value.trim();
+      if (!rawText) {
+        showToast('請輸入至少一位要代抽的成員遊戲 ID！', 'warning');
+        return;
+      }
+
+      const names = rawText.split(/[\n,，、]+/).map(s => s.trim()).filter(Boolean);
+      await runProtectedAction(async () => {
+        const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+        const patch = {};
+        let addedCount = 0;
+
+        for (const name of names) {
+          const pKey = makeSafeKey(name);
+          if (!latest.participants[pKey]) {
+            patch[pKey] = { name, isProxy: true, joinedAt: Date.now() + addedCount };
+            addedCount++;
+          }
+        }
+
+        if (addedCount > 0) {
+          await writeSubPath('participants', patch, 'PATCH');
+          await refreshSnapshotNow();
+          textarea.value = '';
+          showToast(`🎤 已將 ${addedCount} 位需代抽成員加入總名單！`, 'success');
+        } else {
+          showToast('輸入的成員 ID 都已經在名單內囉！', 'info');
+        }
+      });
+    };
+
+    window.toggleParticipantProxy = async function(index) {
+      const target = state.roomState.participants[index];
+      if (!target) return;
+
+      await runProtectedAction(async () => {
+        const newProxyState = !target.isProxy;
+        const pKey = makeSafeKey(target.name);
+        await writeSubPath(`participants/${pKey}`, { isProxy: newProxyState }, 'PATCH');
+
+        const updatedTurnOrder = (state.roomState.turnOrder || []).map(item =>
+          item.name === target.name ? { ...item, isProxy: newProxyState } : item
+        );
+        await writeSubPath('stage', { turnOrder: updatedTurnOrder }, 'PATCH');
+        await refreshSnapshotNow();
+        showToast(`已將【${target.name}】切換為「${newProxyState ? '🎤 主持人代抽' : '🌐 線上自行操作'}」`, 'info');
+      });
+    };
+
+    window.removeParticipant = async function(index) {
+      const target = state.roomState.participants[index];
+      if (!target) return;
+
+      await runProtectedAction(async () => {
+        const pKey = makeSafeKey(target.name);
+        await writeSubPath(`participants/${pKey}`, null, 'DELETE');
+
+        const updatedTurnOrder = (state.roomState.turnOrder || []).filter(item => item.name !== target.name);
+        await writeSubPath('stage', { turnOrder: updatedTurnOrder }, 'PATCH');
+        await refreshSnapshotNow();
+        showToast(`已從總名單移除【${target.name}】`, 'info');
+      });
+    };
+
+    // ==================== 禮物清單與活動控制操作 ====================
+    document.getElementById('add-gift-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (state.role !== 'host') return;
+
+      const editId = document.getElementById('edit-gift-id').value.trim();
+      const sender = document.getElementById('gift-sender').value.trim();
+      const type = document.getElementById('gift-type').value;
+      const hint = document.getElementById('gift-hint').value.trim();
+      const content = document.getElementById('gift-content').value.trim();
+      if (!sender || !hint || !content) return;
+
+      await runProtectedAction(async () => {
+        if (editId) {
+          await writeSubPath(`gifts/${editId}`, { sender, type, hint, content }, 'PATCH');
+          cancelEditGift();
+          await refreshSnapshotNow();
+          showToast('✅ 已更新禮物盲盒內容！', 'success');
+        } else {
+          const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+          const existingGifts = Object.values(latest.gifts || {});
+          const addedNum = existingGifts.length > 0
+            ? Math.max(...existingGifts.map(g => g.boxNumber || 0)) + 1
+            : 1;
+          const giftId = 'gift_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+
+          await writeSubPath(`gifts/${giftId}`, {
+            id: giftId,
+            boxNumber: addedNum,
+            sender,
+            type,
+            hint,
+            content,
+            status: 'closed',
+            owner: '',
+            createdAt: Date.now()
+          }, 'PUT');
+
+          document.getElementById('gift-sender').value = '';
+          document.getElementById('gift-hint').value = '';
+          document.getElementById('gift-content').value = '';
+          await refreshSnapshotNow();
+          showToast(`✅ 已新增 ${addedNum}號 聖誕盲盒！`, 'success');
+        }
+      });
+    });
+
+    window.startEditGift = function(giftId) {
+      const gift = state.gifts.find(g => g.id === giftId);
+      if (!gift) return;
+      document.getElementById('edit-gift-id').value = gift.id;
+      document.getElementById('gift-sender').value = gift.sender;
+      document.getElementById('gift-type').value = gift.type;
+      document.getElementById('gift-hint').value = gift.hint;
+      document.getElementById('gift-content').value = gift.content;
+
+      document.getElementById('gift-form-title').textContent = `✏️ 編輯 ${gift.boxNumber}號 盲盒`;
+      document.getElementById('gift-submit-btn').textContent = '儲存修改';
+      document.getElementById('cancel-edit-btn').classList.remove('hidden');
+    };
+
+    window.cancelEditGift = function() {
+      document.getElementById('edit-gift-id').value = '';
+      document.getElementById('gift-sender').value = '';
+      document.getElementById('gift-hint').value = '';
+      document.getElementById('gift-content').value = '';
+
+      document.getElementById('gift-form-title').textContent = '➕ 新增禮物盲盒';
+      document.getElementById('gift-submit-btn').textContent = '加入盲盒池';
+      document.getElementById('cancel-edit-btn').classList.add('hidden');
+    };
+
+    window.deleteGift = async function(giftId) {
+      if (state.role !== 'host') return;
+      await runProtectedAction(async () => {
+        await writeSubPath(`gifts/${giftId}`, null, 'DELETE');
+        await refreshSnapshotNow();
+        showToast('已移除該禮物盲盒', 'info');
+      });
+    };
+
+    window.loadSampleData = async function() {
+      if (state.role !== 'host') return;
+
+      const samples = [
+        { sender: '公會大佬', type: '單一精品', hint: '包你發', content: '突襲一組' },
+        { sender: '暗影神偷王', type: '驚喜組合包', hint: '佔 5 格，打開會讓人心跳加速的賭徒之夜！', content: '黃金蘋果 x3 + 潘朵拉的盒子 x5 (總值約 2,800 萬)' },
+        { sender: '主教姐姐', type: '單一精品', hint: '佔 1 格，冬天在弓箭手村掛機必備神器！', content: '暖呼呼聖誕壁爐雙人椅子 (市價約 4,500 萬)' },
+        { sender: '狂狼勇士99', type: '驚喜組合包', hint: '佔 10 格，吃飽喝足好過冬（物理）！', content: '烤鰻魚 x999 + 特殊藥水 x500 + 2,000萬楓幣紅包' },
+        { sender: '精靈遊俠', type: '單一精品', hint: '佔 1 格，戴上去直接成為全村最亮眼的崽！', content: '永久聖誕麋鹿發光頭飾點裝 (市價約 3,500 萬)' },
+        { sender: '冰雷大魔導', type: '驚喜組合包', hint: '佔 3 格，實實在在提升戰力的硬通貨！', content: '核心寶石 x18 顆 (市價約 2,700 萬)' },
+        { sender: '夜使者阿豪', type: '單一精品', hint: '佔 1 格，騎著它在維多利亞港奔馳吧！', content: '聖誕雪橇永久騎寵交換券 (市價約 5,000 萬)' },
+        { sender: '會長大人', type: '驚喜組合包', hint: '佔 2 格，會長私房贊助的神秘大禮！', content: '高級裝備強化卷軸 + 神秘冥界幽靈武器箱' }
+      ];
+
+      await runProtectedAction(async () => {
+        const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+        const existingGifts = Object.values(latest.gifts || {});
+        let startNum = existingGifts.length > 0 ? Math.max(...existingGifts.map(g => g.boxNumber || 0)) + 1 : 1;
+
+        const giftsPatch = {};
+        const now = Date.now();
+        samples.forEach((item, i) => {
+          const giftId = 'gift_' + (now + i) + '_' + Math.random().toString(36).substring(2, 6);
+          giftsPatch[giftId] = {
+            id: giftId,
+            boxNumber: startNum++,
+            ...item,
+            status: 'closed',
+            owner: '',
+            createdAt: now + i
+          };
+        });
+        await writeSubPath('gifts', giftsPatch, 'PATCH');
+
+        const sampleParticipants = [
+          { name: state.ign || '會長大人', isProxy: false },
+          { name: '楓葉小可愛', isProxy: false },
+          { name: '主教姐姐', isProxy: false },
+          { name: '夜使者阿豪（進不來）', isProxy: true },
+          { name: '狂狼勇士99（手機代抽）', isProxy: true }
+        ];
+        const pPatch = {};
+        sampleParticipants.forEach((sp, i) => {
+          const pKey = makeSafeKey(sp.name);
+          if (!latest.participants[pKey]) {
+            pPatch[pKey] = { ...sp, joinedAt: now + i };
+          }
+        });
+        if (Object.keys(pPatch).length > 0) {
+          await writeSubPath('participants', pPatch, 'PATCH');
+        }
+
+        await refreshSnapshotNow();
+        showToast('✨ 已載入 8 份楓之谷測試禮物（含 1號 包你發 ➔ 突襲一組）與混合名單！', 'success');
+      });
+    };
+
+    window.generateTurnOrder = async function() {
+      if (state.role !== 'host') return;
+      const roster = state.roomState.participants || [];
+      if (roster.length === 0) {
+        showToast('參加者總名單目前是空的！請先新增成員或同步在線名單！', 'warning');
+        return;
+      }
+
+      await runProtectedAction(async () => {
+        const shuffled = roster.map(p => ({ name: p.name, isProxy: !!p.isProxy }));
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+
+        await writeSubPath('stage', {
+          turnOrder: shuffled,
+          currentTurnIndex: 0,
+          stagePhase: 'waiting',
+          drawnGiftId: null,
+          hasSwapped: false
+        }, 'PATCH');
+
+        await refreshSnapshotNow();
+        const first = shuffled[0];
+        showToast(`🎲 已為全體 ${shuffled.length} 人排定順序！第 1 位是「${first.name}」（${first.isProxy ? '🎤 需代抽' : '🌐 線上'}）！`, 'success');
+      });
+    };
+
+    window.skipCurrentTurn = async function() {
+      if (state.role !== 'host') return;
+      const { turnOrder, currentTurnIndex } = state.roomState;
+      if (!turnOrder || turnOrder.length === 0) {
+        showToast('請先點擊「隨機決定全體抽籤順序」！', 'warning');
+        return;
+      }
+
+      await runProtectedAction(async () => {
+        const nextIdx = (currentTurnIndex + 1) % turnOrder.length;
+        await writeSubPath('stage', {
+          currentTurnIndex: nextIdx,
+          stagePhase: 'waiting',
+          drawnGiftId: null,
+          hasSwapped: false
+        }, 'PATCH');
+        await refreshSnapshotNow();
+        showToast(`⏭️ 已跳過並輪到下一位：「${turnOrder[nextIdx].name}」`, 'info');
+      });
+    };
+
+    window.confirmResetEvent = function() {
+      showConfirm(
+        '🔄 確定要重置抽獎進度嗎？',
+        '所有已開箱的禮物將恢復為未開箱狀態、得主紀錄清空，舞台也將重置為等待抽盒（禮物清單內容與會長密碼鎖會保留）。',
+        async () => {
+          if (state.role !== 'host') return;
+          await runProtectedAction(async () => {
+            const latest = await fetchRoomSnapshot(state.roomId, state.firebaseUrl);
+            const resetGifts = {};
+            for (const [gid, g] of Object.entries(latest.gifts || {})) {
+              resetGifts[gid] = { ...g, status: 'closed', owner: '', openedAt: null };
+            }
+            if (Object.keys(resetGifts).length > 0) {
+              await writeSubPath('gifts', resetGifts, 'PUT');
+            }
+            await writeSubPath('stage', {
+              currentTurnIndex: 0,
+              stagePhase: 'waiting',
+              drawnGiftId: null,
+              hasSwapped: false,
+              lastOpenedEvent: null
+            }, 'PATCH');
+            await refreshSnapshotNow();
+            showToast('🔄 已重置抽獎進度，可重新開始抽獎！', 'success');
+          });
+        }
+      );
+    };
+
+    window.confirmClearRoomPassword = function() {
+      showConfirm(
+        '🔓 確定要清除目前房間的會長密碼鎖嗎？',
+        '清除後，下一位以「👑 會長 / 主辦人」身分登入的人將可以重新設定一組新密碼。',
+        async () => {
+          if (state.role !== 'host') return;
+          await runProtectedAction(async () => {
+            await writeSubPath('meta', { hostPassword: '' }, 'PATCH');
+            state.hostPassword = '';
+            await refreshSnapshotNow();
+            showToast('🔓 已清除房間密碼鎖！下次登入會長身分可重新設定密碼。', 'info');
+          });
+        }
+      );
+    };
+
+    // ==================== 輔助功能（一鍵帶參邀請連結） ====================
+    window.copyInviteInfo = function() {
+      let url = window.location.href;
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('room', state.roomId);
+        if (state.firebaseUrl) {
+          u.searchParams.set('db', state.firebaseUrl);
+        } else {
+          u.searchParams.delete('db');
+        }
+        url = u.toString();
+      } catch (e) {}
+
+      const inviteText = `🎄【楓之谷公會聖誕交換禮物抽獎】\n📍 地點：弓箭手村遊樂中心（12/20 晚上 9:00）\n🔗 抽獎網址：${url}\n🔑 房間代碼：${state.roomId}\n👉 點開網址選「🎅 公會參加者」（免密碼），輸入遊戲 ID 就能一起抽盲盒囉！`;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(inviteText).then(() => {
+          showToast('📋 已複製邀請資訊（含跨裝置連線參數）！快貼到公會 Discord 吧！', 'success');
+        }).catch(() => fallbackCopy(inviteText));
+      } else {
+        fallbackCopy(inviteText);
+      }
+    };
+
+    function fallbackCopy(text) {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-9999px';
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+        document.execCommand('copy');
+        showToast('📋 已複製邀請資訊（含跨裝置連線參數）！快貼到公會 Discord 吧！', 'success');
+      } catch (err) {
+        showToast('複製失敗，請手動分享房間代碼：' + state.roomId, 'warning');
+      }
+      document.body.removeChild(textArea);
+    }
+
+    window.openUnboxModal = function(gift, ownerName) {
+      document.getElementById('unbox-badge').textContent = `${gift.boxNumber}號 盲盒 • ${gift.type}`;
+      document.getElementById('unbox-player').textContent = `恭喜【${ownerName}】獲得聖誕禮物！`;
+      document.getElementById('unbox-hint').textContent = `「${gift.hint}」`;
+      document.getElementById('unbox-content').textContent = gift.content;
+      document.getElementById('unbox-sender').textContent = gift.sender;
+
+      const modal = document.getElementById('unbox-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    window.closeUnboxModal = function() {
+      const modal = document.getElementById('unbox-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    function triggerConfetti() {
+      if (typeof confetti === 'function') {
+        confetti({
+          particleCount: 100,
+          spread: 80,
+          origin: { y: 0.6 },
+          colors: ['#ef4444', '#10b981', '#fbbf24', '#ffffff']
+        });
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    window.addEventListener('beforeunload', () => {
+      if (state.roomId && state.firebaseUrl) {
+        try {
+          fetch(`${state.firebaseUrl}/rooms/${state.roomId}/members/${state.clientId}.json`, {
+            method: 'DELETE',
+            keepalive: true
+          });
+        } catch (e) {}
+      }
+    });
+
+    // 啟動初始化登入大廳
+    initLoginScreen();
+  </script>
+</body>
+</html>
