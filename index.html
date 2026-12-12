@@ -574,6 +574,35 @@
       </div>
     </section>
 
+    <!-- ==================== 即時聊天室（浮動） ==================== -->
+    <button id="chat-fab" type="button" onclick="toggleChat()"
+      class="fixed bottom-4 right-4 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-amber-400 to-orange-600 border-4 border-white shadow-2xl text-2xl flex items-center justify-center transition hover:scale-105"
+      aria-label="開啟聊天室">
+      💬
+      <span id="chat-unread" class="hidden absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-red-600 text-white text-xs font-black flex items-center justify-center border-2 border-white">0</span>
+    </button>
+
+    <section id="chat-panel" class="hidden fixed z-40 bottom-20 right-3 left-3 sm:left-auto sm:right-4 sm:w-[360px] maple-card rounded-3xl flex-col overflow-hidden" style="max-height: min(70vh, 560px);">
+      <div class="flex items-center justify-between px-4 py-2.5 bg-gradient-to-r from-amber-400 to-orange-500 text-amber-950">
+        <div class="font-black text-sm">💬 公會即時聊天室</div>
+        <button type="button" onclick="toggleChat()" class="w-8 h-8 rounded-full hover:bg-black/10 font-black" aria-label="關閉聊天室">✕</button>
+      </div>
+      <div id="chat-list" class="flex-1 overflow-y-auto px-3 py-3 space-y-2 bg-amber-50/60 min-h-[200px]">
+        <p class="text-center text-xs text-slate-400 py-6">還沒有人說話，打聲招呼吧！🎄</p>
+      </div>
+      <div class="flex flex-wrap gap-1.5 px-3 pt-2 bg-white">
+        <button type="button" onclick="sendChat('恭喜恭喜！🎉')" class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">恭喜！🎉</button>
+        <button type="button" onclick="sendChat('換！換！換！🔄')" class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">換！🔄</button>
+        <button type="button" onclick="sendChat('開！直接開！🎁')" class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">開！🎁</button>
+        <button type="button" onclick="sendChat('好想要那個 🤤')" class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">好想要 🤤</button>
+      </div>
+      <form id="chat-form" class="flex gap-2 p-3 bg-white">
+        <input id="chat-input" type="text" maxlength="200" autocomplete="off" placeholder="輸入訊息…"
+          class="flex-1 min-w-0 px-3 py-2.5 rounded-2xl border-2 border-amber-300 focus:border-red-500 focus:outline-none text-base font-bold text-slate-800" />
+        <button type="submit" class="px-4 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-black text-sm shadow">送出</button>
+      </form>
+    </section>
+
     <!-- ==================== 頁尾活動資訊提醒 ==================== -->
     <footer class="bg-black/50 border border-amber-500/30 rounded-2xl p-4 text-center text-xs text-slate-300 space-y-1">
       <div class="font-black text-amber-300 text-sm">🎄 《楓之谷》公會聖誕交換禮物活動備忘 🎄</div>
@@ -897,7 +926,8 @@
         },
         participants: {},
         gifts: {},
-        members: {}
+        members: {},
+        chat: {}
       };
     }
 
@@ -945,6 +975,10 @@
         base.members = { ...raw.members };
       }
 
+      if (raw.chat && typeof raw.chat === 'object') {
+        base.chat = { ...raw.chat };
+      }
+
       return base;
     }
 
@@ -972,7 +1006,7 @@
       'wss://broker.hivemq.com:8884/mqtt'
     ];
     const MQTT_ROOT = 'maple-xmas-draw-v1';
-    const COLLECTIONS = ['gifts', 'participants', 'members'];
+    const COLLECTIONS = ['gifts', 'participants', 'members', 'chat'];
     const mq = { client: null, url: '', roomId: '', tree: null, ownSeq: {}, seq: 0, pushTimer: null };
 
     function mqTopic(roomId, parts) {
@@ -1559,6 +1593,12 @@
       renderIfChanged('stage', stageSig, renderStage);
       renderIfChanged('proxyStage', stageSig, renderProxyStage);
       renderIfChanged('opened', openedSig, renderOpenedGifts);
+
+      state.chat = Object.values(tree.chat || {})
+        .filter(c => c && c.id && c.text)
+        .sort((a, b) => (a.ts || 0) - (b.ts || 0))
+        .slice(-80);
+      renderIfChanged('chat', state.chat.map(c => c.id), renderChat);
     }
 
     // ==================== 雙模式切換 (僅會長可操作) ====================
@@ -2641,6 +2681,92 @@
       }
       document.body.removeChild(textArea);
     }
+
+    // ==================== 即時聊天室 ====================
+    state.chat = [];
+    let chatOpen = false;
+    let chatReadTs = Date.now();
+    let lastChatSentAt = 0;
+
+    window.toggleChat = function() {
+      chatOpen = !chatOpen;
+      const panel = document.getElementById('chat-panel');
+      panel.classList.toggle('hidden', !chatOpen);
+      panel.classList.toggle('flex', chatOpen);
+      if (chatOpen) {
+        chatReadTs = Date.now();
+        updateChatUnread();
+        const list = document.getElementById('chat-list');
+        list.scrollTop = list.scrollHeight;
+        if (window.matchMedia('(min-width: 640px)').matches) document.getElementById('chat-input').focus();
+      }
+    };
+
+    function updateChatUnread() {
+      const badge = document.getElementById('chat-unread');
+      if (chatOpen) chatReadTs = Math.max(chatReadTs, ...state.chat.map(c => c.ts || 0));
+      const n = chatOpen ? 0 : state.chat.filter(c => (c.ts || 0) > chatReadTs && c.uid !== state.clientId).length;
+      badge.textContent = n > 99 ? '99+' : String(n);
+      badge.classList.toggle('hidden', n === 0);
+    }
+
+    function renderChat() {
+      const list = document.getElementById('chat-list');
+      const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+      if (state.chat.length === 0) {
+        list.innerHTML = '<p class="text-center text-xs text-slate-400 py-6">還沒有人說話，打聲招呼吧！🎄</p>';
+      } else {
+        list.innerHTML = state.chat.map(c => {
+          const mine = c.uid === state.clientId;
+          const t = new Date(c.ts || 0);
+          const hhmm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+          return `
+            <div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+              <div class="max-w-[85%]">
+                <div class="text-[11px] font-bold ${mine ? 'text-right text-red-700' : 'text-slate-500'}">
+                  ${c.role === 'host' ? '👑 ' : ''}${escapeHtml(c.ign)} <span class="font-normal text-slate-400">${hhmm}</span>
+                </div>
+                <div class="px-3 py-2 rounded-2xl text-sm font-bold break-words ${mine ? 'bg-red-600 text-white rounded-tr-md' : 'bg-white text-slate-800 border border-amber-200 rounded-tl-md'}">${escapeHtml(c.text)}</div>
+              </div>
+            </div>`;
+        }).join('');
+      }
+      if (nearBottom || chatOpen) list.scrollTop = list.scrollHeight;
+      updateChatUnread();
+    }
+
+    window.sendChat = async function(text) {
+      text = String(text || '').trim().slice(0, 200);
+      if (!text || !state.roomId) return;
+      const now = Date.now();
+      if (now - lastChatSentAt < 700) {
+        showToast('講慢一點點～', 'warning');
+        return;
+      }
+      lastChatSentAt = now;
+      const id = 'm_' + now + '_' + Math.random().toString(36).substring(2, 6);
+      const msg = { id, uid: state.clientId, ign: state.ign, role: state.role, text, ts: now };
+      try {
+        await writeSubPath(`chat/${id}`, msg, 'PUT');
+        // 只保留最近約 100 則，舊的自動清掉
+        if (state.chat.length >= 100) {
+          const old = state.chat.slice(0, state.chat.length - 90);
+          for (const o of old) writeSubPath(`chat/${o.id}`, null, 'DELETE').catch(() => {});
+        }
+        await refreshSnapshotNow();
+      } catch (e) {
+        showToast('訊息送出失敗，請稍後再試', 'error');
+      }
+    };
+
+    document.getElementById('chat-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value;
+      if (!text.trim()) return;
+      input.value = '';
+      sendChat(text);
+    });
 
     window.openUnboxModal = function(gift, ownerName) {
       shownUnboxEventId = gift.eventId || null;
