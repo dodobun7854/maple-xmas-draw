@@ -618,6 +618,7 @@
     let consecutiveSyncErrors = 0;
     let lastErrorToastAt = 0;
     let lastSeenUnboxEventId = null;
+    let shownUnboxEventId = null;
     let lastRenderSigs = {};
 
     function renderIfChanged(key, dataObj, renderFn) {
@@ -917,7 +918,8 @@
         stagePhase: srcStage.stagePhase || 'waiting',
         drawnGiftId: srcStage.drawnGiftId || null,
         hasSwapped: !!srcStage.hasSwapped,
-        lastOpenedEvent: srcStage.lastOpenedEvent || null
+        lastOpenedEvent: srcStage.lastOpenedEvent || null,
+        closedEventId: srcStage.closedEventId || null
       };
 
       if (raw.participants && !Array.isArray(raw.participants) && typeof raw.participants === 'object') {
@@ -1505,7 +1507,8 @@
         stagePhase: tree.stage.stagePhase || 'waiting',
         drawnGiftId: tree.stage.drawnGiftId || null,
         hasSwapped: !!tree.stage.hasSwapped,
-        lastOpenedEvent: tree.stage.lastOpenedEvent || null
+        lastOpenedEvent: tree.stage.lastOpenedEvent || null,
+        closedEventId: tree.stage.closedEventId || null
       };
 
       const giftsArr = Object.values(tree.gifts || {}).filter(g => g && g.id);
@@ -1520,10 +1523,14 @@
       const ev = state.roomState.lastOpenedEvent;
       if (ev && ev.eventId && ev.eventId !== lastSeenUnboxEventId) {
         lastSeenUnboxEventId = ev.eventId;
-        if (now - (ev.timestamp || 0) < 30000) {
+        if (now - (ev.timestamp || 0) < 30000 && state.roomState.closedEventId !== ev.eventId) {
           triggerConfetti();
           openUnboxModal(ev, ev.owner);
         }
+      }
+
+      if (shownUnboxEventId && (state.roomState.closedEventId === shownUnboxEventId || state.roomState.stagePhase === 'deciding')) {
+        hideUnboxModal();
       }
 
       syncDefaultProxyTarget();
@@ -2636,6 +2643,7 @@
     }
 
     window.openUnboxModal = function(gift, ownerName) {
+      shownUnboxEventId = gift.eventId || null;
       document.getElementById('unbox-badge').textContent = `${gift.boxNumber}號 盲盒 • ${gift.type}`;
       document.getElementById('unbox-player').textContent = `恭喜【${ownerName}】獲得聖誕禮物！`;
       document.getElementById('unbox-hint').textContent = `「${gift.hint}」`;
@@ -2647,10 +2655,21 @@
       modal.classList.add('flex');
     };
 
-    window.closeUnboxModal = function() {
+    function hideUnboxModal() {
       const modal = document.getElementById('unbox-modal');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
+      shownUnboxEventId = null;
+    }
+
+    // 抽獎本人或會長按「繼續」→ 全場一起關閉；其他人按只關自己的
+    window.closeUnboxModal = function() {
+      const evId = shownUnboxEventId;
+      const ev = state.roomState.lastOpenedEvent;
+      hideUnboxModal();
+      if (evId && ev && ev.eventId === evId && (state.role === 'host' || ev.owner === state.ign)) {
+        writeSubPath('stage', { closedEventId: evId }, 'PATCH').catch(() => {});
+      }
     };
 
     function triggerConfetti() {
