@@ -6,6 +6,7 @@
   <title>🎄 弓箭手村遊樂中心・聖誕交換禮物雙模式抽獎系統</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.16.1/dist/mqtt.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <style>
     body {
@@ -264,14 +265,14 @@
         <details class="rounded-2xl bg-slate-50 border border-slate-200 px-4 py-2.5 text-xs">
           <summary class="cursor-pointer font-bold text-slate-600 hover:text-slate-900 flex items-center justify-between">
             <span>🌐 跨裝置多人連線設定（選填 Firebase 資料庫網址）</span>
-            <span id="sync-mode-badge" class="text-[11px] font-black text-emerald-700">目前：同機多分頁即時同步</span>
+            <span id="sync-mode-badge" class="text-[11px] font-black text-emerald-700">目前：免設定雲端跨裝置同步</span>
           </summary>
           <div class="mt-2.5 pt-2.5 border-t border-slate-200 space-y-1.5">
             <label class="block font-bold text-slate-700">Firebase Realtime Database 網址（有填寫則全網跨手機/電腦即時同步）：</label>
             <input type="url" id="input-firebase-url"
               placeholder="例如：https://你的專案-default-rtdb.asia-southeast1.firebasedatabase.app"
               class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white focus:outline-none focus:border-indigo-500" />
-            <p class="text-[11px] text-slate-500">※ 若未填寫，系統會自動啟用內建同步引擎，直接在瀏覽器開多個分頁即可測試多人連線與密碼鎖！</p>
+            <p class="text-[11px] text-slate-500">※ 不填也能跨手機／電腦連線（使用免設定的公共雲端同步）。只有想用自己的 Firebase 資料庫時才需要填。</p>
           </div>
         </details>
 
@@ -591,6 +592,7 @@
       role: 'host', // 'host' | 'member'
       hostPassword: '',
       firebaseUrl: '',
+      syncMode: 'local', // 'mqtt' | 'firebase' | 'local'
       playMode: 'online', // 'online' | 'host_wall'
       proxyTargetName: '',
       clientId: 'c_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36),
@@ -693,7 +695,7 @@
       const val = document.getElementById('input-firebase-url').value.trim();
       const badge = document.getElementById('sync-mode-badge');
       if (!val) {
-        badge.textContent = '目前：同機多分頁即時同步';
+        badge.textContent = '目前：免設定雲端跨裝置同步';
         badge.className = 'text-[11px] font-black text-emerald-700';
       } else if (!normalizeFirebaseUrl(val).valid) {
         badge.textContent = '目前：Firebase 網址格式有誤';
@@ -736,6 +738,14 @@
         showToast('🔗 已自動套用邀請連結的房間與跨裝置連線設定，輸入遊戲 ID 即可加入！', 'success');
       } else {
         handleRoleSelectionChange('host');
+        // 雲端同步是公共通道：預設給一組隨機房號，避免和陌生人撞到同一個房間
+        const roomInput = document.getElementById('input-room');
+        if (roomInput.value === 'MAPLE1220') {
+          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+          let code = 'XMAS';
+          for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+          roomInput.value = code;
+        }
       }
 
       try {
@@ -954,7 +964,162 @@
       }
     }
 
-    async function fetchRoomSnapshot(roomId, firebaseUrl) {
+    // ==================== 免設定雲端同步（公共 MQTT 保留訊息，每個節點一個 topic） ====================
+    const MQTT_URLS = window.__MAPLE_MQTT_URLS__ || [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt'
+    ];
+    const MQTT_ROOT = 'maple-xmas-draw-v1';
+    const COLLECTIONS = ['gifts', 'participants', 'members'];
+    const mq = { client: null, url: '', roomId: '', tree: null, ownSeq: {}, seq: 0, pushTimer: null };
+
+    function mqTopic(roomId, parts) {
+      return `${MQTT_ROOT}/${roomId}/${parts.join('/')}`;
+    }
+
+    function mqConnectOnce(url) {
+      return new Promise((resolve, reject) => {
+        const client = window.mqtt.connect(url, {
+          clientId: 'mx_' + state.clientId,
+          clean: true,
+          connectTimeout: 6000,
+          reconnectPeriod: 2000,
+          keepalive: 30
+        });
+        const timer = setTimeout(() => { client.end(true); reject(new Error('MQTT_TIMEOUT')); }, 7000);
+        client.once('connect', () => { clearTimeout(timer); resolve(client); });
+        client.once('error', () => { clearTimeout(timer); client.end(true); reject(new Error('MQTT_ERROR')); });
+      });
+    }
+
+    async function mqEnsureClient() {
+      if (mq.client) return mq.client;
+      if (typeof window.mqtt === 'undefined') throw new Error('MQTT_UNAVAILABLE');
+      let lastErr = null;
+      for (const url of MQTT_URLS) {
+        try {
+          mq.client = await mqConnectOnce(url);
+          mq.url = url;
+          mq.client.on('message', onMqMessage);
+          return mq.client;
+        } catch (e) { lastErr = e; }
+      }
+      throw lastErr || new Error('MQTT_UNAVAILABLE');
+    }
+
+    function onMqMessage(topic, buf) {
+      const prefix = `${MQTT_ROOT}/${mq.roomId}/`;
+      if (!mq.tree || !topic.startsWith(prefix)) return;
+      const parts = topic.slice(prefix.length).split('/').filter(Boolean);
+      let wrap = null;
+      const text = buf && buf.length ? new TextDecoder().decode(buf) : '';
+      if (text) {
+        try { wrap = JSON.parse(text); } catch (e) { return; }
+      }
+      // 忽略自己較舊的回音，避免畫面閃回舊狀態
+      if (wrap && wrap.w === state.clientId && mq.ownSeq[topic] !== undefined && wrap.s !== mq.ownSeq[topic]) return;
+      mqSetNode(mq.tree, parts, wrap ? wrap.v : null);
+      mq.lastMsgAt = Date.now();
+      if (isPollingActive && state.syncMode === 'mqtt' && mq.roomId === state.roomId) {
+        clearTimeout(mq.pushTimer);
+        mq.pushTimer = setTimeout(() => handleSyncSuccess(normalizeRoomTree(JSON.parse(JSON.stringify(mq.tree)))), 80);
+      }
+    }
+
+    function mqSetNode(tree, parts, value) {
+      if (parts.length === 1) {
+        if (value === null || value === undefined) delete tree[parts[0]];
+        else tree[parts[0]] = value;
+      } else if (parts.length === 2) {
+        if (!tree[parts[0]] || typeof tree[parts[0]] !== 'object') tree[parts[0]] = {};
+        if (value === null || value === undefined) delete tree[parts[0]][parts[1]];
+        else tree[parts[0]][parts[1]] = value;
+      }
+    }
+
+    async function mqEnsureRoom(roomId) {
+      const client = await mqEnsureClient();
+      if (mq.roomId === roomId && mq.tree) return;
+      if (mq.roomId) client.unsubscribe(`${MQTT_ROOT}/${mq.roomId}/#`);
+      mq.roomId = roomId;
+      mq.tree = {};
+      mq.ownSeq = {};
+      mq.lastMsgAt = 0;
+      await new Promise((resolve, reject) => {
+        client.subscribe(`${MQTT_ROOT}/${roomId}/#`, { qos: 1 }, (err) => err ? reject(err) : resolve());
+      });
+      // 等保留訊息（房間現有資料）送達：至少 0.9 秒，且安靜 0.5 秒，最多 4 秒
+      const start = Date.now();
+      await new Promise(resolve => {
+        const tick = () => {
+          const now = Date.now();
+          const quiet = now - (mq.lastMsgAt || start);
+          if ((now - start >= 900 && quiet >= 500) || now - start >= 4000) resolve();
+          else setTimeout(tick, 100);
+        };
+        tick();
+      });
+    }
+
+    function mqPublish(roomId, parts, value) {
+      const topic = mqTopic(roomId, parts);
+      const s = ++mq.seq;
+      mq.ownSeq[topic] = s;
+      const payload = (value === null || value === undefined) ? '' : JSON.stringify({ v: value, w: state.clientId, s });
+      if (mq.roomId === roomId && mq.tree) mqSetNode(mq.tree, parts, value === undefined ? null : value);
+      return new Promise((resolve, reject) => {
+        mq.client.publish(topic, payload, { qos: 1, retain: true }, (err) => err ? reject(err) : resolve());
+      });
+    }
+
+    function mergeFields(current, patch) {
+      const base = (current && typeof current === 'object' && !Array.isArray(current)) ? { ...current } : {};
+      for (const [k, v] of Object.entries(patch || {})) {
+        if (v === null) delete base[k];
+        else base[k] = v;
+      }
+      return base;
+    }
+
+    async function mqWrite(roomId, subPath, payload, method) {
+      await mqEnsureRoom(roomId);
+      if (!mq.client.connected) throw new Error('雲端同步連線中斷，請稍候重試');
+      const tree = mq.tree;
+      const parts = subPath.split('/').filter(Boolean);
+      const jobs = [];
+      if (parts.length === 1 && COLLECTIONS.includes(parts[0])) {
+        const coll = parts[0];
+        const current = tree[coll] || {};
+        if (method === 'DELETE') {
+          for (const k of Object.keys(current)) jobs.push(mqPublish(roomId, [coll, k], null));
+        } else {
+          if (method === 'PUT') {
+            for (const k of Object.keys(current)) {
+              if (!payload || !(k in payload)) jobs.push(mqPublish(roomId, [coll, k], null));
+            }
+          }
+          for (const [k, v] of Object.entries(payload || {})) jobs.push(mqPublish(roomId, [coll, k], v));
+        }
+      } else if (parts.length === 1) {
+        const node = parts[0];
+        if (method === 'DELETE') jobs.push(mqPublish(roomId, [node], null));
+        else if (method === 'PUT') jobs.push(mqPublish(roomId, [node], payload));
+        else jobs.push(mqPublish(roomId, [node], mergeFields(tree[node], payload)));
+      } else if (parts.length === 2) {
+        const cur = tree[parts[0]] ? tree[parts[0]][parts[1]] : null;
+        if (method === 'DELETE') jobs.push(mqPublish(roomId, parts, null));
+        else if (method === 'PUT') jobs.push(mqPublish(roomId, parts, payload));
+        else jobs.push(mqPublish(roomId, parts, mergeFields(cur, payload)));
+      }
+      await Promise.all(jobs);
+    }
+
+    async function fetchRoomSnapshot(roomId, firebaseUrl, mode = state.syncMode) {
+      if (!firebaseUrl && mode === 'mqtt') {
+        await mqEnsureRoom(roomId);
+        if (!mq.client.connected) throw new Error('MQTT_OFFLINE');
+        return normalizeRoomTree(JSON.parse(JSON.stringify(mq.tree)));
+      }
       if (firebaseUrl) {
         const res = await fetchWithTimeout(`${firebaseUrl}/rooms/${roomId}.json`, { method: 'GET' }, 8000);
         if (res.status === 401 || res.status === 403) {
@@ -969,7 +1134,11 @@
     }
 
     // ★ 核心修復：只對單一子路徑寫入，絕不整包 PUT 覆蓋整個房間 ★
-    async function writeSubPath(subPath, payload, method = 'PATCH', roomId = state.roomId, firebaseUrl = state.firebaseUrl) {
+    async function writeSubPath(subPath, payload, method = 'PATCH', roomId = state.roomId, firebaseUrl = state.firebaseUrl, mode = state.syncMode) {
+      if (!firebaseUrl && mode === 'mqtt') {
+        await mqWrite(roomId, subPath, payload, method);
+        return true;
+      }
       if (firebaseUrl) {
         const url = `${firebaseUrl}/rooms/${roomId}/${subPath}.json`;
         const opts = { method };
@@ -1058,7 +1227,17 @@
       btnJoin.innerHTML = '<span>⏳ 正在驗證身分與連線房間...</span>';
 
       try {
-        const tree = await fetchRoomSnapshot(roomCode, cleanFirebaseUrl);
+        let mode = cleanFirebaseUrl ? 'firebase' : 'mqtt';
+        if (mode === 'mqtt') {
+          try {
+            await mqEnsureRoom(roomCode);
+          } catch (e) {
+            mode = 'local';
+            showToast('⚠️ 雲端同步連不上，暫時改用本機模式（只有同一台電腦的分頁會同步）。請檢查網路後重新進入。', 'warning');
+          }
+        }
+        state.syncMode = mode;
+        const tree = await fetchRoomSnapshot(roomCode, cleanFirebaseUrl, mode);
 
         if (role === 'host') {
           const existingPwd = (tree.meta.hostPassword || '').trim();
@@ -1182,7 +1361,7 @@
       stopSyncListeners();
       isPollingActive = true;
 
-      if (!state.firebaseUrl) {
+      if (state.syncMode === 'local') {
         if ('BroadcastChannel' in window) {
           syncChannel = new BroadcastChannel('maple_xmas_sync_channel');
           syncChannel.onmessage = (event) => {
@@ -1199,14 +1378,14 @@
     }
 
     function handleStorageEvent(e) {
-      if (!state.firebaseUrl && e.key === getLocalRoomKey(state.roomId)) {
+      if (state.syncMode === 'local' && e.key === getLocalRoomKey(state.roomId)) {
         handleSyncSuccess(readLocalTree(state.roomId));
       }
     }
 
     function scheduleNextPoll() {
       if (!isPollingActive) return;
-      const delay = state.firebaseUrl
+      const delay = state.syncMode !== 'local'
         ? (consecutiveSyncErrors > 0 ? Math.min(2000 * Math.pow(2, consecutiveSyncErrors), 10000) : 1500)
         : 1200;
 
@@ -1265,9 +1444,9 @@
       if (!badge) return;
       if (status === 'ok') {
         badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-black';
-        badge.innerHTML = state.firebaseUrl
+        badge.innerHTML = state.syncMode !== 'local'
           ? '<span class="w-2 h-2 rounded-full bg-lime-300 animate-ping"></span> 雲端跨裝置同步中'
-          : '<span class="w-2 h-2 rounded-full bg-lime-300 animate-ping"></span> 即時同步連線中';
+          : '<span class="w-2 h-2 rounded-full bg-lime-300 animate-ping"></span> 本機模式（僅同一台電腦同步）';
       } else if (status === 'retrying') {
         badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-amber-950 text-xs font-black';
         badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> 網路不穩，重連中...';
@@ -2496,6 +2675,9 @@
     }
 
     window.addEventListener('beforeunload', () => {
+      if (state.roomId && state.syncMode === 'mqtt' && mq.client) {
+        try { mq.client.publish(mqTopic(state.roomId, ['members', state.clientId]), '', { qos: 0, retain: true }); } catch (e) {}
+      }
       if (state.roomId && state.firebaseUrl) {
         try {
           fetch(`${state.firebaseUrl}/rooms/${state.roomId}/members/${state.clientId}.json`, {
